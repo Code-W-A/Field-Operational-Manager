@@ -1,7 +1,7 @@
 import test from "node:test"
 import assert from "node:assert/strict"
 
-import { filterHrApprovalRequests, HR_APPROVAL_FILTER_ALL } from "@/lib/hr/hr-requests"
+import { filterHrApprovalRequests, HR_APPROVAL_FILTER_ALL, hrRequestsVisibleTo } from "@/lib/hr/hr-requests"
 import type { HrRequest } from "@/lib/hr/types"
 
 function request(overrides: Partial<HrRequest> & Pick<HrRequest, "id" | "kind" | "status" | "employeeId">): HrRequest {
@@ -97,4 +97,11 @@ test("nu mutează array-ul de input", () => {
   filterHrApprovalRequests(rows, { status: "pending" })
   assert.equal(JSON.stringify(rows.map((row) => row.id)), snapshot)
   assert.equal(rows.length, 4)
+})
+
+test("admin și dispecer văd cererea altui șef; tehnicianul doar pe ale lui", () => {
+  assert.equal(hrRequestsVisibleTo(rows, { role: "admin", uid: "liliana" }).length, rows.length)
+  assert.equal(hrRequestsVisibleTo(rows, { role: "dispecer", uid: "hr" }).length, rows.length)
+  assert.equal(hrRequestsVisibleTo(rows, { role: "tehnician", uid: "mgr-1" }).length, rows.length)
+  assert.deepEqual(hrRequestsVisibleTo(rows, { role: "tehnician", uid: "altul" }), [])
 })

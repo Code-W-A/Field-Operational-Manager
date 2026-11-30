@@ -447,7 +447,7 @@ export async function generateHrRequestPDFAsync(
     y += 2
     y = writeParagraph(
       doc,
-      `Data de început a delegației: ${placeholders["data-de-început-a-evenimentului"]}. Serie și număr CI: ${placeholders["serie-si-numar-CI"]}.`,
+      `Durata deplasării de la: ${placeholders["data-de-început-a-evenimentului"]} până la: ${placeholders["data-de-sfârșit-a-evenimentului"]}. Serie și număr CI: ${placeholders["serie-si-numar-CI"]}.`,
       margin,
       y,
       contentWidth

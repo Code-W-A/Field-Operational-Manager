@@ -564,7 +564,7 @@ async function main() {
     await drawSignatures(page);
     await page
       .getByRole("button", {
-        name: "Semnează și finalizează lucrarea",
+        name: "Semnează și finalizează tichetul",
         exact: true,
       })
       .click();
@@ -950,7 +950,7 @@ async function main() {
       .click();
     await expect(
       adminPage.getByRole("link", {
-        name: "Istoricul lucrării inițiale",
+        name: "Istoricul tichetului inițiale",
         exact: true,
       }),
     ).toBeVisible();
@@ -1308,7 +1308,7 @@ async function main() {
       .fill("Montaj parțial cameră.");
     await teamPage
       .getByRole("button", {
-        name: "Oprește lucrul și semnează ulterior",
+        name: "Semnează ulterior",
         exact: true,
       })
       .click();
@@ -1348,7 +1348,7 @@ async function main() {
     await page.getByLabel("Statusul instalării").selectOption("completed");
     await page
       .getByRole("button", {
-        name: "Oprește lucrul și semnează ulterior",
+        name: "Semnează ulterior",
         exact: true,
       })
       .click();

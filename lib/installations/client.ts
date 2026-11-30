@@ -1,6 +1,8 @@
 "use client"
 import { auth } from "@/lib/firebase/config"
 
+export { commandId } from "./command-id"
+
 export async function installationRequest(path: string, body?: unknown, method = "POST"): Promise<any> {
   const token = await auth.currentUser?.getIdToken()
   const headers: Record<string, string> = {}

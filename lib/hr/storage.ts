@@ -26,6 +26,7 @@ import {
 import { technicianCommand } from "@/lib/technician/client"
 import { auth, db } from "@/lib/firebase/config"
 import { isE2eTestMode } from "@/lib/utils/environment"
+import { hrRequestsVisibleTo, seesAllHrRequests } from "@/lib/hr/hr-requests"
 import { E2E_HR_DEPARTMENTS, E2E_HR_REQUESTS } from "@/lib/hr/e2e-fixtures"
 import { HR_SEED_EMPLOYEES, buildSeedTimesheets } from "./mock"
 import {
@@ -720,6 +721,41 @@ export function subscribeHrRequestsForMonth(params: {
       params.onChange(filtered)
     },
     (err) => params.onError?.(err)
+  )
+}
+
+function sortHrRequestsNewestFirst(requests: HrRequest[]) {
+  return [...requests].sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0))
+}
+
+export function subscribeHrRequestsForViewer(params: {
+  role?: string | null
+  uid: string
+  onChange: (requests: HrRequest[]) => void
+  onError?: (err: unknown) => void
+}): Unsubscribe {
+  if (!seesAllHrRequests(params.role)) {
+    return subscribeHrRequestsForManager({
+      managerUid: params.uid,
+      onChange: params.onChange,
+      onError: params.onError,
+    })
+  }
+
+  if (isE2eTestMode()) {
+    params.onChange(sortHrRequestsNewestFirst(hrRequestsVisibleTo(E2E_HR_REQUESTS, params)))
+    return () => {}
+  }
+
+  const q = query(collection(db, "hrRequests"))
+  return onSnapshot(
+    q,
+    (snap) => {
+      params.onChange(
+        sortHrRequestsNewestFirst(snap.docs.map((d) => normalizeHrRequest(d.id, d.data()))),
+      )
+    },
+    (err) => params.onError?.(err),
   )
 }
 

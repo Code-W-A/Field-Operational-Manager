@@ -14,6 +14,12 @@ import {
   installationApi,
   installationRequest,
 } from "@/lib/installations/client";
+import {
+  commandId,
+  formatInstallationCommandReport,
+  installationCommandFailure,
+  type InstallationCommandFailure,
+} from "@/lib/installations/command-id";
 import type {
   InstallationFields,
   InstallationSheet,
@@ -66,9 +72,11 @@ export function InstallationSheetForm({
     "save" | "stop" | "close" | null
   >(null);
   const [error, setError] = useState("");
+  const [report, setReport] = useState<InstallationCommandFailure | null>(null);
   const [notice, setNotice] = useState("");
   const [dirty, setDirty] = useState(false);
   const [pendingHref, setPendingHref] = useState<string | null>(null);
+  const signRequestId = useRef<string | null>(null);
   const router = useRouter();
   useEffect(() => {
     if (!dirty) return;
@@ -112,16 +120,31 @@ export function InstallationSheetForm({
     !readOnly &&
     ["draft", "awaiting_signature"].includes(sheet.state) &&
     sheet.principalUid === userData?.uid;
-  async function run(fn: () => Promise<void>) {
+  async function run(
+    fn: () => Promise<void>,
+    context: { action: string; requestIdIncluded: boolean },
+  ) {
     if (commandPending.current) return;
     commandPending.current = true;
     setBusy(true);
     setError("");
+    setReport(null);
     setNotice("");
     try {
       await fn();
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Operația a eșuat.");
+      const message = e instanceof Error ? e.message : "Operația a eșuat.";
+      setError(message);
+      setReport(
+        installationCommandFailure({
+          ...context,
+          workId,
+          sheetId: sheet.id,
+          revision: sheet.revision,
+          state: sheet.state,
+          message,
+        }),
+      );
     } finally {
       commandPending.current = false;
       setSavingAction(null);
@@ -129,15 +152,19 @@ export function InstallationSheetForm({
     }
   }
   async function save(close: boolean, deferred = false) {
+    const signing = close && !deferred && sheet.state === "awaiting_signature";
+    if (signing) signRequestId.current ||= commandId();
+    const action = deferred ? "stop" : signing ? "sign" : close ? "close" : "save";
     await run(async () => {
       if (deferred && (technicianSignature || beneficiarySignature))
         throw new Error("Semnăturile nu sunt trimise prin oprirea lucrului. Închide și semnează fișa pentru a le salva pe server.");
       setSavingAction(deferred ? "stop" : close ? "close" : "save");
       const result = await installationRequest(installationApi(workId), {
-        action: deferred ? "stop" : close ? (sheet.state === "awaiting_signature" ? "sign" : "close") : "save",
+        action,
         sheetId: sheet.id,
         fields: content,
         revision: sheet.revision,
+        ...(signing ? { requestId: signRequestId.current } : {}),
         signatures: {
           technicianSignature,
           beneficiarySignature,
@@ -159,7 +186,7 @@ export function InstallationSheetForm({
             : "Ciorna a fost salvată. Fișa nu este încă semnată.",
       );
       if (close) await onRefresh();
-    });
+    }, { action, requestIdIncluded: signing && !!signRequestId.current });
   }
   const change = (key: keyof InstallationFields, value: string) => {
     setContent((previous) => ({ ...previous, [key]: value }));
@@ -206,11 +233,7 @@ export function InstallationSheetForm({
         </Card>
       )}
       <InstallationSigningNotice sheet={sheet} inactive={readOnly} />
-      {error && (
-        <p role="alert" className="text-red-700">
-          {error}
-        </p>
-      )}
+      <InstallationCommandError error={error} report={report} />
       {notice && (
         <p role="status" className="text-green-700">
           {notice}
@@ -296,8 +319,9 @@ export function InstallationSheetForm({
                   className="mt-4"
                   disabled={busy}
                   onClick={() =>
-                    void run(() =>
-                      pdf(sheet.documentSnapshot!, workId, sheet.id),
+                    void run(
+                      () => pdf(sheet.documentSnapshot!, workId, sheet.id),
+                      { action: "pdf", requestIdIncluded: false },
                     )
                   }
                 >
@@ -404,7 +428,7 @@ export function InstallationSheetForm({
                         );
                         photoChanged(result.sheet);
                       }
-                    });
+                    }, { action: "photo", requestIdIncluded: false });
                   }}
                 />
               </div>
@@ -618,6 +642,7 @@ export function InstallationCompletionForm({
   const [beneficiarySignature, setBeneficiarySignature] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [report, setReport] = useState<InstallationCommandFailure | null>(null);
   return (
     <section className="space-y-5">
       <h2 className="text-lg font-semibold">
@@ -665,11 +690,6 @@ export function InstallationCompletionForm({
             />
           </div>
         </FormSection>
-        {error && (
-          <p role="alert" className="text-red-700">
-            {error}
-          </p>
-        )}
         <Button
           disabled={
             busy ||
@@ -680,6 +700,7 @@ export function InstallationCompletionForm({
           onClick={async () => {
             setBusy(true);
             setError("");
+            setReport(null);
             try {
               await installationRequest(installationApi(workId), {
                 action: "complete",
@@ -692,7 +713,14 @@ export function InstallationCompletionForm({
               });
               await onComplete();
             } catch (e) {
-              setError(e instanceof Error ? e.message : "Emiterea a eșuat.");
+              const message = e instanceof Error ? e.message : "Emiterea a eșuat.";
+              setError(message);
+              setReport(installationCommandFailure({
+                action: "complete",
+                workId,
+                requestIdIncluded: false,
+                message,
+              }));
             } finally {
               setBusy(false);
             }
@@ -703,8 +731,80 @@ export function InstallationCompletionForm({
         <RemoteSignatureRequest workId={workId} kind="completion" disabled={busy} contentKey={observations} prepare={async () => ({ technicianSignature, observations, expectedVersion: expectedVersion || undefined })} />
 
       </fieldset>
+      <InstallationCommandError error={error} report={report} />
     </section>
   );
+}
+
+function InstallationCommandError({
+  error,
+  report,
+}: {
+  error: string;
+  report: InstallationCommandFailure | null;
+}) {
+  if (!error) return null;
+  return (
+    <div className="space-y-2">
+      <p role="alert" className="text-red-700">
+        {error}
+      </p>
+      {report && <InstallationCommandReport report={report} />}
+    </div>
+  );
+}
+
+function InstallationCommandReport({ report }: { report: InstallationCommandFailure }) {
+  const text = formatInstallationCommandReport(report);
+  const [status, setStatus] = useState("");
+  const [canShare, setCanShare] = useState(false);
+  useEffect(() => {
+    setStatus("");
+    setCanShare(typeof navigator.share === "function");
+  }, [report.reference, report.at]);
+  return (
+    <div className="space-y-2 text-sm text-muted-foreground">
+      <pre data-testid="installation-error-report" className="whitespace-pre-wrap break-words font-sans">{text}</pre>
+      <div className="flex flex-wrap gap-2">
+        {canShare && (
+          <Button type="button" variant="outline" onClick={() => void shareReport(text, setStatus)}>
+            Trimite detaliile erorii
+          </Button>
+        )}
+        <Button type="button" variant="outline" onClick={() => void copyReport(text, setStatus)}>
+          Copiază detaliile
+        </Button>
+      </div>
+      {status && <p>{status}</p>}
+    </div>
+  );
+}
+
+async function copyReport(text: string, setStatus: (value: string) => void) {
+  try {
+    if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(text);
+    else {
+      const area = document.createElement("textarea");
+      area.value = text;
+      area.setAttribute("readonly", "");
+      document.body.appendChild(area);
+      area.select();
+      const copied = document.execCommand("copy");
+      area.remove();
+      if (!copied) throw new Error("copy failed");
+    }
+    setStatus("Detalii copiate.");
+  } catch {
+    setStatus("Nu am putut copia detaliile. Încearcă din nou.");
+  }
+}
+
+async function shareReport(text: string, setStatus: (value: string) => void) {
+  try {
+    await navigator.share({ title: "FOM — Detalii eroare", text });
+  } catch {
+    setStatus("Distribuirea nu a putut fi deschisă. Poți copia detaliile.");
+  }
 }
 
 async function compressPhoto(file: File): Promise<File> {
@@ -777,7 +877,10 @@ function PhotoGallery({
   sheet: InstallationSheet;
   editable: boolean;
   busy: boolean;
-  run: (fn: () => Promise<void>) => Promise<void>;
+  run: (
+    fn: () => Promise<void>,
+    context: { action: string; requestIdIncluded: boolean },
+  ) => Promise<void>;
   onSheet: (sheet: InstallationSheet) => void;
 }) {
   return sheet.photos.length ? (
@@ -805,7 +908,7 @@ function PhotoGallery({
                       "DELETE",
                     );
                     onSheet(result.sheet);
-                  })
+                  }, { action: "deletePhoto", requestIdIncluded: false })
                 }
               >
                 Șterge fotografia
@@ -839,6 +942,7 @@ function InstallationDeferredSignatures({
   const [beneficiarySignature, setBeneficiary] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [report, setReport] = useState<InstallationCommandFailure | null>(null);
   const requestId = useRef<string | null>(null);
   return (
     <FormSection
@@ -867,11 +971,6 @@ function InstallationDeferredSignatures({
             onClear={() => setTechnician("")}
           />
         </div>
-        {error && (
-          <p role="alert" className="text-red-700">
-            {error}
-          </p>
-        )}
         <Button
           disabled={
             busy ||
@@ -882,7 +981,8 @@ function InstallationDeferredSignatures({
           onClick={async () => {
             setBusy(true);
             setError("");
-            requestId.current ||= crypto.randomUUID();
+            setReport(null);
+            requestId.current ||= commandId();
             try {
               const result = await installationRequest(
                 installationApi(workId),
@@ -901,7 +1001,17 @@ function InstallationDeferredSignatures({
               onSheet(result.sheet);
               await onRefresh();
             } catch (e) {
-              setError(e instanceof Error ? e.message : "Semnarea a eșuat.");
+              const message = e instanceof Error ? e.message : "Semnarea a eșuat.";
+              setError(message);
+              setReport(installationCommandFailure({
+                action: "sign",
+                workId,
+                sheetId: sheet.id,
+                revision: sheet.revision,
+                state: sheet.state,
+                requestIdIncluded: !!requestId.current,
+                message,
+              }));
             } finally {
               setBusy(false);
             }
@@ -912,6 +1022,7 @@ function InstallationDeferredSignatures({
         <RemoteSignatureRequest workId={workId} kind="sheet" sheetId={sheet.id} disabled={busy} contentKey={String(sheet.revision)} prepare={async () => ({ technicianSignature, expectedVersion: sheet.revision })} />
 
       </fieldset>
+      <InstallationCommandError error={error} report={report} />
     </FormSection>
   );
 }

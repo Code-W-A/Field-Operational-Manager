@@ -12,7 +12,41 @@ export const HR_REQUEST_KINDS: HrRequestKind[] = [
   "ADD_OVERTIME",
 ]
 
+export const TRAVEL_ORDER_TECHNICIAN_MESSAGE =
+  "Ordinul de deplasare se emite de către dispecer, admin sau HR."
+
+/** Admin, dispecer și HR (același acces) emit ordinul. Tehnicianul pleacă cu documentul deja făcut. */
+export function canIssueTravelOrder(role: string | null | undefined) {
+  return role === "admin" || role === "dispecer"
+}
+
+export function technicianSelfServiceKinds(): HrRequestKind[] {
+  return HR_REQUEST_KINDS.filter((kind) => kind !== "DEL")
+}
+
+export function technicianRequestKindError(kind: string): string | null {
+  if (kind === "DEL") return TRAVEL_ORDER_TECHNICIAN_MESSAGE
+  if (!technicianSelfServiceKinds().includes(kind as HrRequestKind)) return "Tip de cerere invalid."
+  return null
+}
+
 export const HR_APPROVAL_FILTER_ALL = "ALL"
+
+export function seesAllHrRequests(role: string | null | undefined) {
+  return role === "admin" || role === "dispecer"
+}
+
+/** Admin și dispecer văd toate cererile. Restul văd doar cererile unde sunt șeful salvat. */
+export function hrRequestsVisibleTo(
+  requests: HrRequest[],
+  viewer: { role?: string | null; uid?: string | null },
+): HrRequest[] {
+  if (!Array.isArray(requests)) return []
+  if (seesAllHrRequests(viewer.role)) return requests
+  const uid = String(viewer.uid || "")
+  if (!uid) return []
+  return requests.filter((request) => request.managerUid === uid)
+}
 
 export function filterHrApprovalRequests(
   requests: HrRequest[],

@@ -14,6 +14,7 @@ const mocks = {
   "@/components/equipment-qr-code": `export const EquipmentQRCode=()=>null;`,
   "@/components/signature-pad": `export const SignaturePad=({title,onSave})=><button onClick={()=>onSave('data:image/png;base64,test')}>{title}</button>;`,
   "@/lib/installations/client": `export const installationApi=id=>'/installation/'+id;export const installationRequest=async(url,payload)=>{window.commands.push(payload);if(window.delay)await new Promise(resolve=>window.finishSave=resolve);if(window.fail)throw Error('Eroare de rețea');window.saved={...(window.saved||window.sheet),...payload.fields,state:payload.action==='stop'?'awaiting_signature':payload.action==='sign'?'closed':(window.saved||window.sheet).state,revision:(window.saved||window.sheet).revision+1};return{sheet:window.saved};};`,
+  "@/components/remote-signatures/request": `export const RemoteSignatureRequest=()=>null;`,
   "@/components/installation/shared": `export const statuses={in_progress:'În lucru'};export const dateLabel=v=>v;export const pdf=async()=>{};export const pageUrl=id=>'/instalare/'+id;export const StatusBadge=({status})=><span>{status}</span>;`,
 };
 const out = await build({
@@ -100,7 +101,7 @@ async function fixture(opts = {}) {
 try {
   const p = await fixture();
   const stop = p.getByRole("button", {
-    name: "Oprește lucrul și semnează ulterior",
+    name: "Semnează ulterior",
     exact: true,
   });
   await expect(stop).toHaveCSS("background-color", "rgb(232, 98, 61)");
@@ -112,7 +113,7 @@ try {
     .getByLabel("Operațiuni executate *", { exact: true })
     .fill("Operațiuni noi");
   await p.getByRole("button", { name: "Salvează ciorna", exact: true }).click();
-  await expect(p.getByRole("status")).toHaveText("Ciorna a fost salvată.");
+  await expect(p.getByRole("status")).toHaveText("Ciorna a fost salvată. Fișa nu este încă semnată.");
   assert.equal(await p.evaluate(() => window.routes.length), 0);
   await p
     .getByLabel("Operațiuni executate *", { exact: true })
@@ -157,7 +158,7 @@ try {
   );
   await p.getByRole("button", { name: "Redeschide fișa" }).click();
   await expect(p.getByLabel("Operațiuni executate *", {exact:true})).toBeEditable();
-  await expect(p.getByRole("button",{name:"Oprește lucrul și semnează ulterior",exact:true})).toHaveCount(0);
+  await expect(p.getByRole("button",{name:"Semnează ulterior",exact:true})).toHaveCount(0);
   await p.getByLabel("Operațiuni executate *", {exact:true}).fill("Corectat după oprire");
   await p.getByRole("button",{name:"Salvează ciorna",exact:true}).click();
   assert.equal(await p.evaluate(()=>window.saved.state),"awaiting_signature");
@@ -184,6 +185,7 @@ try {
     .getByRole("button", { name: "Semnează fișa", exact: true })
     .click();
   assert.equal(await p.evaluate(()=>window.commands.at(-1).action),"sign");
+  assert.match(await p.evaluate(()=>window.commands.at(-1).requestId), /^[a-zA-Z0-9_-]{1,128}$/);
   assert.equal(await p.evaluate(()=>window.commands.at(-1).fields.operations),"Ultima corecție înainte de semnare");
   await expect(p.getByLabel("Operațiuni executate *", {exact:true})).toHaveCount(0);
   await expect(p.getByText(/^Fișă semnată ·/)).toBeVisible();

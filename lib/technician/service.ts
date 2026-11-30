@@ -7,6 +7,9 @@ import { validateOfflineStop } from "@/lib/mobile/offline-stop";
 import { prepareOfflineWork } from "@/lib/mobile/offline-work";
 import { offlineDuration, romanianWorkDate, romanianWorkTime } from "@/packages/fom-domain";
 import { overdueConfigFromSettings } from "@/packages/fom-domain/ticket-dashboard";
+import {
+  technicianRequestKindError,
+} from "@/lib/hr/hr-requests";
 import { AMBIGUOUS_ATTENDANCE_HR } from "@/packages/fom-domain/attendance-hr";
 import { attendanceSpecialDay } from "@/packages/fom-domain/attendance-policy";
 import { photoIdentity } from "./photo-identity";
@@ -1190,18 +1193,10 @@ export function technicianService(db: Firestore) {
       payload: c.payload.payload,
       status: "pending",
     };
+    const kindError = technicianRequestKindError(String(req.kind || ""));
+    check(!kindError, kindError || "Tip de cerere invalid.", req.kind === "DEL" ? 403 : 400);
     check(
-      [
-        "CO",
-        "CFP",
-        "CM",
-        "IN",
-        "DEL",
-        "CORRECT_HOURS",
-        "ADD_OVERTIME",
-      ].includes(req.kind) &&
-        req.payload &&
-        typeof req.payload === "object",
+      req.payload && typeof req.payload === "object",
       "Tip de cerere invalid.",
     );
     if (req.kind === "CM") {

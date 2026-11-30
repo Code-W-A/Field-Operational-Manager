@@ -11,7 +11,7 @@ import { Card, CardContent } from "@/components/ui/card"
 import { Plus, FileText, Trash2 } from "lucide-react"
 import type { Department, Employee, HrRequest, HrRequestKind, HrRequestPayload } from "@/lib/hr/types"
 import { getEmployeeFullName } from "@/lib/hr/types"
-import { formatHrRequestSerial, hrRequestKindLabel } from "@/lib/hr/hr-requests"
+import { canIssueTravelOrder, formatHrRequestSerial, hrRequestKindLabel } from "@/lib/hr/hr-requests"
 import { createHrRequest, subscribeDepartments, subscribeHrRequestsForEmployee } from "@/lib/hr/storage"
 import { toast } from "@/hooks/use-toast"
 import { DateInput } from "@/components/ui/date-input"
@@ -75,6 +75,7 @@ export function CreateHrRequestDialog({
   requesterUid: string
 }) {
   const { userData } = useAuth()
+  const travelOrderAllowed = canIssueTravelOrder(userData?.role)
   const sectors = useMemo(() => employee.sectorIds ?? [], [employee.sectorIds])
   const [departments, setDepartments] = useState<Department[]>([])
   const [sectorId, setSectorId] = useState(sectors[0] ?? "")
@@ -108,6 +109,9 @@ export function CreateHrRequestDialog({
   const [existingRequests, setExistingRequests] = useState<HrRequest[]>([])
 
   const todayIso = useMemo(() => formatISODate(new Date()), [])
+  useEffect(() => {
+    if (!travelOrderAllowed && kind === "DEL") setKind("CO")
+  }, [travelOrderAllowed, kind])
   useEffect(() => {
     const unsub = subscribeDepartments({
       onChange: setDepartments,
@@ -390,7 +394,7 @@ export function CreateHrRequestDialog({
                       "CFP",
                       "CM",
                       "IN",
-                      "DEL",
+                      ...(travelOrderAllowed ? (["DEL"] as const) : []),
                       "CORRECT_HOURS",
                       "ADD_OVERTIME",
                     ] as HrRequestKind[]

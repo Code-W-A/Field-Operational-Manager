@@ -19,7 +19,7 @@ import {
   decideHrRequest,
   deletePendingHrRequest,
   subscribeDepartments,
-  subscribeHrRequestsForManager,
+  subscribeHrRequestsForViewer,
   syncHrRequestToTimesheets,
   updateHrRequestByManager,
 } from "@/lib/hr/storage"
@@ -56,7 +56,7 @@ function formatOvertimeHoursForDetail(payload: HrRequestPayload): string {
 }
 
 export default function CereriAprobariPage() {
-  const { user } = useAuth()
+  const { user, userData } = useAuth()
   const [requests, setRequests] = useState<HrRequest[]>([])
   const [departmentsById, setDepartmentsById] = useState<Record<string, string>>({})
   const [filterKind, setFilterKind] = useState<typeof HR_APPROVAL_FILTER_ALL | HrRequestKind>(HR_APPROVAL_FILTER_ALL)
@@ -74,12 +74,13 @@ export default function CereriAprobariPage() {
 
   useEffect(() => {
     if (!user?.uid) return
-    const unsub = subscribeHrRequestsForManager({
-      managerUid: user.uid,
+    const unsub = subscribeHrRequestsForViewer({
+      role: userData?.role,
+      uid: user.uid,
       onChange: setRequests,
     })
     return () => unsub()
-  }, [user?.uid])
+  }, [user?.uid, userData?.role])
 
   useEffect(() => {
     const unsub = subscribeDepartments({

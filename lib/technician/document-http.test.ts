@@ -58,6 +58,7 @@ test("HR document downloads normalize Firestore dates before generating document
         const zip = new PizZip(Buffer.from(await response.arrayBuffer()));
         const xml = zip.file("word/document.xml")!.asText();
         assert.match(xml, /04\.11\.2026/);
+        if (kind === "DEL") assert.match(xml, /05\.11\.2026/);
         assert.doesNotMatch(xml, /Invalid Date|\{\{/);
         assert.equal(row.createdAt, createdAt, "source record is unchanged");
       });

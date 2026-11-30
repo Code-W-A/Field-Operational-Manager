@@ -1,7 +1,8 @@
 import test from "node:test"
 import assert from "node:assert/strict"
 
-import { formatHrRequestSerial, hrRequestDateLabel, nextHrRequestSerial } from "@/lib/hr/hr-requests"
+import { formatHrRequestSerial, hrRequestDateLabel, nextHrRequestSerial, canIssueTravelOrder, technicianRequestKindError, technicianSelfServiceKinds, HR_REQUEST_KINDS } from "@/lib/hr/hr-requests"
+import { validateHrRequestCreateInput } from "@/lib/hr/request-validation"
 import type { HrRequest } from "@/lib/hr/types"
 
 function overtimeRequest(overtimeHours: number): HrRequest {
@@ -31,4 +32,35 @@ test("numărul de delegație este seria automată, nu prefixul id-ului", () => {
   assert.equal(nextHrRequestSerial(10, 57), 58)
   assert.equal(nextHrRequestSerial(undefined, undefined), 1)
   assert.notEqual(formatHrRequestSerial(42), "HR-MOBILE_G")
+})
+
+test("tehnicianul nu poate emite delegația; adminul și dispecerul pot", () => {
+  assert.equal(canIssueTravelOrder("tehnician"), false)
+  assert.equal(canIssueTravelOrder("client"), false)
+  assert.equal(canIssueTravelOrder("admin"), true)
+  assert.equal(canIssueTravelOrder("dispecer"), true)
+  assert.equal(technicianSelfServiceKinds().includes("DEL"), false)
+  assert.equal(HR_REQUEST_KINDS.includes("DEL"), true)
+  assert.match(
+    String(technicianRequestKindError("DEL")),
+    /dispecer, admin sau HR/,
+  )
+  assert.equal(technicianRequestKindError("CO"), null)
+  assert.equal(
+    validateHrRequestCreateInput({
+      employeeId: "emp",
+      requesterUid: "admin",
+      sectorId: "dep",
+      managerUid: "mgr",
+      kind: "DEL",
+      payload: {
+        kind: "DEL",
+        startDate: "2026-11-05",
+        endDate: "2026-11-06",
+        clientName: "Primăria",
+        reason: "Finalizare sistem camere",
+      },
+    }),
+    null,
+  )
 })
