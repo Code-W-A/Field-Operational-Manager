@@ -9,7 +9,7 @@ import {
   getSessionsForDateRange,
 } from "@/lib/attendance/storage"
 import { getCurrentLocation } from "@/lib/attendance/location"
-import { AUTO_CHECKOUT_ENABLED, localDayBounds } from "@/lib/attendance/auto-pontaj-schedule"
+import { AUTO_CHECKOUT_ENABLED, billedAutoStopMs, localDayBounds } from "@/lib/attendance/auto-pontaj-schedule"
 import { technicianHasUnfinishedWorkToday, type RemainingWorkTicket } from "@/lib/attendance/remaining-work"
 import { toDateSafe } from "@/lib/utils/time-format"
 import type { AttendanceLocation, AutoPontajReason } from "@/types/attendance"
@@ -161,6 +161,15 @@ export async function ensureAutoCheckOut(params: {
 
   try {
     const location = await resolveAutoLocation()
+    const forceProgramEnd = Boolean(params.forceEndOfDay || params.reason === "eod_force")
+    const sessionEndMs = forceProgramEnd
+      ? billedAutoStopMs({
+          sessionStartMs: active.sessionStart,
+          requestedEndMs: atMs,
+          programLucruEnd: active.programLucruEnd,
+          forceEndOfDay: true,
+        })
+      : atMs
     await createCheckOut({
       sessionId: gate.sessionId,
       mode: active.mode ?? "field",
@@ -170,7 +179,7 @@ export async function ensureAutoCheckOut(params: {
         userAgent: typeof navigator !== "undefined" ? navigator.userAgent : "auto",
         reason: params.reason,
       },
-      sessionEndMs: atMs,
+      sessionEndMs,
       skipMinimumDurationCheck: true,
       checkOutAuto: true,
       checkOutAutoReason: params.reason,

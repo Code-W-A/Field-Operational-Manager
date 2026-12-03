@@ -173,11 +173,11 @@ service cloud.firestore {
     }
     match /{collectionName}/{documentId}/{subcollection}/{rest=**} {
       allow read: if !serverOnlyCollection(collectionName)
-        && (collectionName != 'lucrari' || !(subcollection in ['installationSheets', 'installationCompletion', 'installationAudit']));
+        && (collectionName != 'lucrari' || !(subcollection in ['installationSheets', 'installationCompletion', 'installationAudit', 'installationComments']));
       allow write: if !serverOnlyCollection(collectionName)
         && (collectionName != 'settings' || (!documentId.matches('^equipment-(manufacturers|models)(-.*)?$') && (!exists(/databases/$(database)/documents/settings/$(documentId)) || !catalogDocument(documentId, get(/databases/$(database)/documents/settings/$(documentId)).data))) || isAdmin())
         && (collectionName != 'lucrari' || !(subcollection in [
-          'installationSheets', 'installationCompletion', 'installationAudit'
+          'installationSheets', 'installationCompletion', 'installationAudit', 'installationComments'
         ]));
     }
   }

@@ -18,9 +18,16 @@ import { resolveDocumentClientSnapshot } from "@/lib/work-documents/document-cli
 import { installationManagementKeys, type InstallationManagementInput } from "./management";
 import { installationArchiveReasons, installationArchiveSettings } from "./archive";
 import { installationPickupReason, installationPickupState } from "./pickup";
+import {
+  listInstallationComments,
+  prepareInstallationComment,
+  prepareInstallationCommentAssignment,
+  readInstallationSheetComments,
+} from "./comments";
 import type { ArchiveRulesConfig } from "@/lib/utils/archive-validation";
 import {
   isInstallationV1,
+  installationCommentMaxLength,
   type InstallationEquipment,
   type InstallationSheet,
   type InstallationDocument,
@@ -80,6 +87,20 @@ export function installationService(db: Firestore) {
     db.collection("installationTechnicianSessions").doc(identifier(uid));
   const completionRef = (root: string) =>
     workRef(root).collection("installationCompletion").doc("final");
+
+  async function withSheetComments(actor: InstallationActor, workId: string, sheet: InstallationSheet, rootId?: string) {
+    if (actor.role !== "tehnician" || !sheet.hasInstallationComments || sheet.state !== "draft" ||
+        !sheetParticipants(sheet).some((member) => member.uid === actor.uid && member.active)) return sheet;
+    try {
+      const root = rootId || (await workRef(workId).get()).data()?.installation?.rootWorkId;
+      if (!root) return sheet;
+      const installationComments = await readInstallationSheetComments(workRef(root), sheetsRef(workId).doc(sheet.id));
+      return { ...sheet, installationComments };
+    } catch (error) {
+      console.warn("Nu s-au putut încărca cerințele fișei de instalare.", { workId, sheetId: sheet.id, error });
+      return sheet;
+    }
+  }
 
   async function pickupState(workId: string, work: RecordData, tx?: Transaction, existingSheets?: QuerySnapshot) {
     const reason = installationPickupReason(work as any);
@@ -327,6 +348,7 @@ export function installationService(db: Firestore) {
     actor: InstallationActor,
     input: RecordData,
     requestId: string,
+    initialComment?: unknown,
   ) {
     check(
       managers.includes(actor.role),
@@ -347,6 +369,7 @@ export function installationService(db: Firestore) {
         return { id: ref.id, ...existing.data() };
       }
       const safe = copyKeys(input, [...editableKeys, "nrLucrare"]);
+      const commentText = text(initialComment, installationCommentMaxLength);
       const resolved = await resolveEquipment(tx, safe, input.equipmentIds);
       if (safe.contract) {
         const contract = await tx.get(
@@ -391,10 +414,49 @@ export function installationService(db: Firestore) {
         createdAt: FieldValue.serverTimestamp(),
         updatedAt: FieldValue.serverTimestamp(),
       };
+      const initial = commentText ? await prepareInstallationComment(tx, ref, "initial", {
+        text: commentText,
+        authorName: data.createdByName,
+        authorUid: actor.uid,
+      }) : null;
       tx.create(ref, data);
+      initial?.commit?.();
       audit(tx, ref.id, actor, "create");
       return { id: ref.id, ...data };
     });
+  }
+
+  async function addComment(actor: InstallationActor, workId: string, input: RecordData) {
+    check(managers.includes(actor.role), "Doar dispecerul/adminul poate adăuga comentarii.", 403);
+    const commentText = text(input.text, installationCommentMaxLength);
+    check(commentText, "Introduceți un comentariu.");
+    const id = `comment_${identifier(input.requestId)}`;
+    return db.runTransaction(async (tx) => {
+      const user = await actorData(tx, actor);
+      check(user.disabled !== true, "Acces neautorizat.", 403);
+      const work = (await tx.get(workRef(workId))).data();
+      assertWork(work);
+      const prepared = await prepareInstallationComment(tx, workRef(work.installation.rootWorkId), id, {
+        text: commentText,
+        authorUid: actor.uid,
+        authorName: user.displayName || user.email || "Dispecer",
+      });
+      if (prepared.commit) {
+        assertWork(work, true);
+        prepared.commit();
+      }
+      return prepared.comment;
+    });
+  }
+
+  async function comments(actor: InstallationActor, workId: string, cursor?: number) {
+    check(managers.includes(actor.role), "Acces neautorizat.", 403);
+    const user = (await db.collection("users").doc(actor.uid).get()).data();
+    check(user?.role === actor.role && user.disabled !== true, "Acces neautorizat.", 403);
+    check(cursor === undefined || (Number.isSafeInteger(cursor) && cursor > 0), "Cursor de comentarii invalid.");
+    const work = (await workRef(workId).get()).data();
+    assertWork(work);
+    return listInstallationComments(workRef(work.installation.rootWorkId), cursor);
   }
 
   async function edit(
@@ -615,11 +677,12 @@ export function installationService(db: Firestore) {
   ) {
     const equipmentId = identifier(input.equipmentId);
     const requestId = identifier(input.requestId);
-    return db.runTransaction(async (tx) => {
+    const { rootId, ...result } = await db.runTransaction(async (tx) => {
       const user = await actorData(tx, actor);
       const ref = workRef(workId);
       const work = (await tx.get(ref)).data();
       assertWork(work);
+      const rootId: string = work.installation.rootWorkId;
       await assertAssigned(tx, work, user);
       const resolved = await resolveEquipment(tx, work, [equipmentId]);
       check(
@@ -641,6 +704,7 @@ export function installationService(db: Firestore) {
         const saved = await tx.get(sheetsRef(workId).doc(previous.sheetId));
         check(saved.exists, "Fișa scanării nu mai există.", 409);
         return {
+          rootId,
           ...(previous.version ? { id: workId, version: previous.version } : {}),
           ...(previous.locationEvent ? {locationEvent: previous.locationEvent} : {}),
           sheet: visibleSheet(
@@ -658,6 +722,7 @@ export function installationService(db: Firestore) {
           409,
         );
         return {
+          rootId,
           sheet: visibleSheet(
             {
               ...legacyRequest.data(),
@@ -701,7 +766,7 @@ export function installationService(db: Firestore) {
         ) {
           locationEvent?.commit();
           if (locationEvent) tx.create(receiptRef, {uid: actor.uid, equipmentId, sheetId: source.id, action: "verify", locationFingerprint: locationCommandFingerprint(locationCommand), locationEvent: locationEventReceipt(locationEvent.event), at: FieldValue.serverTimestamp()});
-          return { sheet: visibleSheet(source, actor.uid), ...(locationEvent ? { locationEvent: locationEventReceipt(locationEvent.event) } : {}) };
+          return { rootId, sheet: visibleSheet(source, actor.uid), ...(locationEvent ? { locationEvent: locationEventReceipt(locationEvent.event) } : {}) };
         }
         check(
           source.principalUid !== actor.uid,
@@ -808,6 +873,9 @@ export function installationService(db: Firestore) {
           additions.push({ uid: candidate.id, role: "secondary" });
         }
       }
+      const assignComments = targetDoc.exists ? null : await prepareInstallationCommentAssignment(
+        tx, workRef(rootId), targetRef, offlineCommand?.occurredAt,
+      );
       locationEvent?.commit();
       offlineCommit?.(targetId);
       if (source && currentSession) {
@@ -833,6 +901,7 @@ export function installationService(db: Firestore) {
       const timing = target.timeIntervals ? { timeIntervals: startInstallationTime(target.timeIntervals, additions.map(p => p.uid), now) } : {};
       const updated = {
         ...target,
+        ...(assignComments ? { hasInstallationComments: true } : {}),
         ...timing,
         participants,
         participantUids: participants.map((p) => p.uid),
@@ -848,6 +917,7 @@ export function installationService(db: Firestore) {
           updatedAt: now,
         });
       else {
+        assignComments?.();
         tx.create(targetRef, {
           ...updated,
           qrVerifiedAt: now,
@@ -880,8 +950,9 @@ export function installationService(db: Firestore) {
         version: confirmedVersion,
         at: FieldValue.serverTimestamp(),
       });
-      return { sheet: visibleSheet(updated, actor.uid), ...(locationEvent ? { locationEvent: locationEventReceipt(locationEvent.event) } : {}), id: workId, version: confirmedVersion };
+      return { rootId, sheet: visibleSheet(updated, actor.uid), ...(locationEvent ? { locationEvent: locationEventReceipt(locationEvent.event) } : {}), id: workId, version: confirmedVersion };
     });
+    return { ...result, sheet: await withSheetComments(actor, workId, result.sheet, rootId) };
   }
 
   async function finish(
@@ -1046,12 +1117,15 @@ export function installationService(db: Firestore) {
       return result;
     });
   }
-  const save = (
+  const save = async (
     actor: InstallationActor,
     workId: string,
     input: RecordData,
     close = false,
-  ) => finish(actor, workId, input, close ? "close" : "save");
+  ) => {
+    const result = await finish(actor, workId, input, close ? "close" : "save");
+    return close ? result : { ...result, sheet: await withSheetComments(actor, workId, result.sheet) };
+  };
   const stop = (actor: InstallationActor, workId: string, input: RecordData, offlineCommand?: Command) =>
     finish(actor, workId, input, "stop", offlineCommand);
 
@@ -1453,10 +1527,13 @@ export function installationService(db: Firestore) {
       );
       return inactive ? { ...sheet, canSign: false } : sheet;
     };
-    const sheets = snapshots
+    const visible = snapshots
       .slice(0, 25)
       .map(sanitize)
       .filter((sheet): sheet is InstallationSheet => sheet !== null);
+    const sheets = inactive ? visible : await Promise.all(visible.map(
+      (sheet) => withSheetComments(actor, workId, sheet, work.installation.rootWorkId),
+    ));
     const management = manager ? await Promise.all([archiveReasons(workId, work), pickupState(workId, work)]) : null;
     return {
       ...(management ? { managementActions: {
@@ -1673,6 +1750,8 @@ export function installationService(db: Firestore) {
   }
   return {
     create,
+    addComment,
+    comments,
     edit,
     manage,
     archive,

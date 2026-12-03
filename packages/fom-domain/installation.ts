@@ -16,6 +16,18 @@ export type InstallationTimeInterval = {
 };
 export type InstallationTiming = { timeIntervals?: InstallationTimeInterval[] };
 
+export const installationCommentMaxLength = 6000;
+export type InstallationComment = {
+  id: string;
+  text: string;
+  authorName: string;
+  createdAt: string;
+};
+export type InstallationCommentPage = {
+  comments: InstallationComment[];
+  nextCursor: number | null;
+};
+
 export type InstallationParticipant = {
   uid: string;
   name: string;
@@ -92,6 +104,8 @@ export type InstallationSheet = InstallationFields &
     /** Server-recorded assignment at signing; -1 means the signer was no longer assigned. */
     signedAssignmentVersion?: number;
     canSign?: boolean;
+    hasInstallationComments?: boolean;
+    installationComments?: Pick<InstallationComment, "id" | "text">[];
   };
 export type InstallationMeta = {
   schemaVersion: 1;

@@ -335,7 +335,7 @@ export default function NewLucrarePage() {
 
       // Trimitem notificări către client și tehnicieni
       try {
-        const workOrderData = {
+        const { installationComment: _, ...workOrderData } = {
           id: lucrareId,
           ...formData,
           ...(dataFromForm && typeof dataFromForm === "object" ? dataFromForm : {}),

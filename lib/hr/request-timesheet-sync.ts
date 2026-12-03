@@ -1,6 +1,6 @@
 import type { HrRequestKind, TimesheetCell, TimesheetMonthKey } from "./types"
 import { calcEffectiveMinutes } from "./time-calc"
-import { normalizeOvertimeHoursValue } from "./overtime-duration"
+import { normalizeOvertimeHoursValue, parseHalfHourTime, overtimeHoursFromInterval } from "./overtime-duration"
 
 function enumerateDatesInclusiveISO(startDate: string, endDate: string): string[] {
   const start = new Date(startDate)
@@ -140,12 +140,19 @@ export function buildTimesheetCellForHrRequest(params: {
   }
 
   if (kind === "ADD_OVERTIME") {
-    const overtimeHours = normalizeOvertimeHoursValue(p.overtimeHours ?? 0)
-    if (overtimeHours <= 0) return null
-
-    const programEnd = params.programEnd ?? "16:30"
-    const startM = parseHM(programEnd) ?? 16 * 60 + 30
-    const endM = Math.min(23 * 60 + 59, startM + Math.round(overtimeHours * 60))
+    const explicitHours = overtimeHoursFromInterval(p.startTime, p.endTime)
+    let startM: number
+    let endM: number
+    if (explicitHours !== null) {
+      startM = parseHalfHourTime(p.startTime) as number
+      endM = parseHalfHourTime(p.endTime) as number
+    } else {
+      const overtimeHours = normalizeOvertimeHoursValue(p.overtimeHours ?? 0)
+      if (overtimeHours <= 0) return null
+      const programEnd = params.programEnd ?? "16:30"
+      startM = parseHM(programEnd) ?? 16 * 60 + 30
+      endM = Math.min(23 * 60 + 59, startM + Math.round(overtimeHours * 60))
+    }
     const overtimeEntry = {
       start: minutesToHM(startM),
       end: minutesToHM(endM),

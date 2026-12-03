@@ -4,6 +4,7 @@ import { FieldValue, getFirestore, Timestamp, type DocumentReference } from "fir
 import * as tls from "node:tls"
 import * as net from "node:net"
 import { getLockedAttendanceSessionId } from "./attendance-lock"
+import { closeOpenExtraTimeLogs } from "./eod-extra-logs"
 import {
   ScheduledWorksAuthorizationError,
   parseScheduledWorksInput,
@@ -1496,6 +1497,21 @@ function parseHM(v: string): number | null {
   return hh * 60 + mm
 }
 
+function explicitOvertimeMinutes(startTime: unknown, endTime: unknown): { start: number; end: number } | null {
+  const parse = (value: unknown) => {
+    const match = /^(\d{1,2}):(\d{2})$/.exec(String(value ?? "").trim())
+    if (!match) return null
+    const hour = Number(match[1])
+    const minute = Number(match[2])
+    if (hour < 0 || hour > 23 || (minute !== 0 && minute !== 30)) return null
+    return hour * 60 + minute
+  }
+  const start = parse(startTime)
+  const end = parse(endTime)
+  if (start === null || end === null || end <= start) return null
+  return { start, end }
+}
+
 function minutesToHM(total: number) {
   const hh = Math.floor(total / 60)
   const mm = total % 60
@@ -1612,15 +1628,23 @@ function buildTimesheetCellForRequest(params: {
   }
 
   if (kind === "ADD_OVERTIME") {
-    const rawOvertime = Number(p.overtimeHours ?? 0)
-    let overtimeHours = Number.isFinite(rawOvertime) ? rawOvertime : 0
-    if (Number.isInteger(overtimeHours) && (overtimeHours === 15 || overtimeHours === 30 || overtimeHours === 45)) {
-      overtimeHours = Math.round((overtimeHours / 60) * 100) / 100
+    const explicit = explicitOvertimeMinutes(p.startTime, p.endTime)
+    let startM: number
+    let endM: number
+    if (explicit) {
+      startM = explicit.start
+      endM = explicit.end
+    } else {
+      const rawOvertime = Number(p.overtimeHours ?? 0)
+      let overtimeHours = Number.isFinite(rawOvertime) ? rawOvertime : 0
+      if (Number.isInteger(overtimeHours) && (overtimeHours === 15 || overtimeHours === 30 || overtimeHours === 45)) {
+        overtimeHours = Math.round((overtimeHours / 60) * 100) / 100
+      }
+      if (overtimeHours <= 0) return null
+      const programEnd = params.programEnd ?? "16:30"
+      startM = parseHM(programEnd) ?? 16 * 60 + 30
+      endM = Math.min(23 * 60 + 59, startM + Math.round(overtimeHours * 60))
     }
-    if (overtimeHours <= 0) return null
-    const programEnd = params.programEnd ?? "16:30"
-    const startM = parseHM(programEnd) ?? 16 * 60 + 30
-    const endM = Math.min(23 * 60 + 59, startM + Math.round(overtimeHours * 60))
     const entry = {
       start: minutesToHM(startM),
       end: minutesToHM(endM),
@@ -2226,9 +2250,9 @@ export const generateScheduledWorks = functions
 const AUTO_CHECKOUT_ENABLED = false
 
 /**
- * Plasă de siguranță de sfârșit de zi (23:59). Mirror al `AUTO_EOD_STOP_ENABLED`
+ * Plasă de siguranță de la ora 23:00. Mirror al `AUTO_EOD_STOP_ENABLED`
  * din lib/attendance/auto-pontaj-schedule.ts. Sigură: nu închide pe nimeni în
- * timpul programului, doar sesiunile rămase deschise la final de zi.
+ * timpul programului. Ora scrisă este finalul de program, nu 23:00.
  */
 const AUTO_EOD_STOP_ENABLED = true
 
@@ -2304,23 +2328,19 @@ async function technicianHasOpenInProgressTicket(displayName: string | null): Pr
   return !snap.empty
 }
 
-function buildAutoCheckoutPatch(data: any, endMs: number, opts: { reason: string; forceEndOfDay?: boolean }) {
-  const extraTimeLogs = Array.isArray(data?.extraTimeLogs) ? data.extraTimeLogs : null
-  let nextExtraTimeLogs: any[] | null = null
-  if (extraTimeLogs) {
-    let changed = false
-    nextExtraTimeLogs = extraTimeLogs.map((log: any) => {
-      if (!log || typeof log !== "object") return log
-      if (log.endTime) return log
-      changed = true
-      return {
-        ...log,
-        endTime: endMs,
-        minutesEligible: Number.isFinite(Number(log.minutesEligible)) ? Number(log.minutesEligible) : 0,
-      }
-    })
-    if (!changed) nextExtraTimeLogs = null
-  }
+function buildAutoCheckoutPatch(
+  data: any,
+  endMs: number,
+  opts: { reason: string; forceEndOfDay?: boolean },
+  logNowMs: number,
+) {
+  const nextExtraTimeLogs = closeOpenExtraTimeLogs({
+    logs: Array.isArray(data?.extraTimeLogs) ? data.extraTimeLogs : undefined,
+    nowMs: logNowMs,
+    programLucruStart: data?.programLucruStart ? String(data.programLucruStart) : undefined,
+    programLucruEnd: data?.programLucruEnd ? String(data.programLucruEnd) : undefined,
+    timeOnSameDay: timeOnSameDayMsAttendance,
+  })
 
   return {
     status: "completed",
@@ -2329,7 +2349,7 @@ function buildAutoCheckoutPatch(data: any, endMs: number, opts: { reason: string
     checkOutLocation: data?.location ?? null,
     checkOutDeviceInfo: {
       type: "auto",
-      userAgent: opts.forceEndOfDay ? "auto-stop-23:59" : "auto-schedule-grace",
+      userAgent: opts.forceEndOfDay ? "auto-stop-23:00" : "auto-schedule-grace",
       reason: opts.reason,
     },
     checkOutAuto: true,
@@ -2357,10 +2377,12 @@ async function completeAttendanceSessionAuto(
     const startMs = toMillisSafeAttendance(data?.sessionStart)
     const programEnd = data?.programLucruEnd ? String(data.programLucruEnd) : DEFAULT_PROGRAM_END_ATTENDANCE
     const billedEnd = startMs
-      ? clampSessionEndMsAttendance(startMs, requestedEndMs, programEnd)
+      ? opts.forceEndOfDay
+        ? forgottenSessionEndMsAttendance(startMs, programEnd)
+        : clampSessionEndMsAttendance(startMs, requestedEndMs, programEnd)
       : requestedEndMs
 
-    transaction.update(sessionRef, buildAutoCheckoutPatch(data, billedEnd, opts))
+    transaction.update(sessionRef, buildAutoCheckoutPatch(data, billedEnd, opts, requestedEndMs))
     const lockedSessionId = getLockedAttendanceSessionId(lockSnap?.exists ? lockSnap.data() : null)
     if (lockRef && lockedSessionId === sessionRef.id) {
       transaction.delete(lockRef)
@@ -2418,12 +2440,13 @@ export const autoCheckOutScheduleGrace = functions
   })
 
 /**
- * Safety net: auto-stop any active attendance sessions at end of day (23:59 local time).
+ * Safety net: auto-stop any active attendance sessions at 23:00 local time.
+ * The stored end is the program end, not 23:00. Closed sessions are left as they are.
  * Forces checkout even when a ticket is still „În lucru”.
  */
 export const autoStopAttendanceSessions = functions
   .region(REGION)
-  .pubsub.schedule("59 23 * * *")
+  .pubsub.schedule("0 23 * * *")
   .timeZone(TIMEZONE)
   .onRun(async () => {
     if (!AUTO_EOD_STOP_ENABLED) {
@@ -2456,7 +2479,7 @@ export const autoStopAttendanceSessions = functions
   })
 
 /**
- * Punte de sincronizare Pontaj -> Condică pentru sesiunile închise AUTOMAT (cron 23:59),
+ * Punte de sincronizare Pontaj -> Condică pentru sesiunile închise AUTOMAT (cron 23:00),
  * care altfel nu ar ajunge în condică (sincronizarea normală se face doar în clientul
  * `createCheckOut`). Idempotentă: pentru închiderile manuale recalculează același rezultat.
  *

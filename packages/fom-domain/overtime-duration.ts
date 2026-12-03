@@ -51,6 +51,46 @@ export function isValidOvertimeDuration(totalHours: unknown): boolean {
   return normalizeOvertimeHoursValue(totalHours) > 0;
 }
 
+/** Oră pe grila de 30 de minute: 09:00, 16:30. `9:00` este acceptat. */
+export function parseHalfHourTime(value: unknown): number | null {
+  const match = /^(\d{1,2}):(\d{2})$/.exec(String(value ?? "").trim());
+  if (!match) return null;
+  const hour = Number(match[1]);
+  const minute = Number(match[2]);
+  if (hour < 0 || hour > 23 || (minute !== 0 && minute !== 30)) return null;
+  return hour * 60 + minute;
+}
+
+/** Ore zecimale din interval, sau null dacă orele nu sunt pe :00/:30 ori sfârșitul nu e după început. */
+export function overtimeHoursFromInterval(startTime: unknown, endTime: unknown): number | null {
+  const start = parseHalfHourTime(startTime);
+  const end = parseHalfHourTime(endTime);
+  if (start === null || end === null || end <= start) return null;
+  return Math.round(((end - start) / 60) * 100) / 100;
+}
+
+/**
+ * Cerere nouă: ambele ore, din 30 în 30, iar overtimeHours egal cu intervalul.
+ * Cerere veche, fără startTime și endTime: null, validarea de durată rămâne neschimbată.
+ */
+export function overtimeIntervalError(payload: {
+  startTime?: unknown;
+  endTime?: unknown;
+  overtimeHours?: unknown;
+}): string | null {
+  const startText = String(payload.startTime ?? "").trim();
+  const endText = String(payload.endTime ?? "").trim();
+  if (!startText && !endText) return null;
+  if (!startText || !endText) return "Completează ora de început și ora de sfârșit.";
+  const hours = overtimeHoursFromInterval(startText, endText);
+  if (hours === null) return "Intervalul trebuie să fie din 30 în 30 de minute, cu sfârșitul după început.";
+  const stored = typeof payload.overtimeHours === "number" ? payload.overtimeHours : Number(payload.overtimeHours);
+  if (!Number.isFinite(stored) || Math.round(stored * 100) / 100 !== hours) {
+    return "Durata nu corespunde intervalului.";
+  }
+  return null;
+}
+
 export function formatOvertimeDuration(totalHours: unknown): string {
   const n = normalizeOvertimeHoursValue(totalHours);
   if (n <= 0) return "—";

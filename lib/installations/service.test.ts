@@ -4,7 +4,9 @@ import { randomUUID } from "node:crypto";
 import { initializeApp, deleteApp } from "firebase-admin/app";
 import { getFirestore, FieldValue } from "firebase-admin/firestore";
 import { installationService } from "./service";
+import { technicianService } from "@/lib/technician/service";
 import { isOverdueWork } from "@/packages/fom-domain/ticket-dashboard";
+import { versionOf, type Command } from "@/packages/fom-domain";
 import { verifyQr, workDate } from "./validation";
 import { validateWorkEquipmentForCreation } from "@/lib/utils/work-equipment-validation";
 
@@ -76,6 +78,150 @@ async function close(workId: string, sheet: any, status = "in_progress") {
     true,
   );
 }
+
+test("installation comments go to one new sheet, stay in the management timeline and never enter signed documents", async () => {
+  const creationId = randomUUID();
+  const work = await service.create(manager, { ...workInput, defectReclamat: "Cerință veche" }, creationId, "  Prima cerință  ");
+  await service.create(manager, workInput, creationId, "Prima cerință");
+  const savedWork = (await db.doc(`lucrari/${work.id}`).get()).data();
+  assert.equal(savedWork?.defectReclamat, "Cerință veche");
+  assert.equal(savedWork?.installationComment, undefined);
+  assert.deepEqual((await service.comments(manager, work.id)).comments.map((comment) => comment.text), ["Prima cerință"]);
+  const requestId = randomUUID();
+  const entry = { requestId, text: "A doua cerință" };
+  const duplicates = await Promise.all([service.addComment(manager, work.id, entry), service.addComment(manager, work.id, entry)]);
+  assert.deepEqual(duplicates[0], duplicates[1]);
+  await assert.rejects(service.addComment(manager, work.id, { ...entry, text: "Schimbat" }), /Identificator deja utilizat/);
+  await assert.rejects(service.addComment(tech, work.id, entry), /Doar dispecerul/);
+  await assert.rejects(service.comments(tech, work.id), /Acces neautorizat/);
+  await assert.rejects(service.comments({ ...tech, role: "admin" }, work.id), /Acces neautorizat/);
+
+  const firstScanId = randomUUID();
+  const first = (await start(work.id, "e1", tech, firstScanId)).sheet;
+  assert.deepEqual(first.installationComments?.map((comment) => comment.text), ["Prima cerință", "A doua cerință"]);
+  const teamView = await service.list(tech2, work.id, undefined, first.id);
+  assert.equal(teamView.sheets[0].installationComments?.length, 2);
+  assert.equal((await service.list(manager, work.id)).sheets[0].installationComments, undefined);
+  await db.doc(`lucrari/${work.id}/installationSheets/${first.id}`).update({
+    participants: first.participants!.map((participant) => participant.uid === tech2.uid ? { ...participant, active: false } : participant),
+  });
+  assert.equal((await service.list(tech2, work.id)).sheets[0].installationComments, undefined);
+
+  await service.addComment(manager, work.id, { requestId: randomUUID(), text: "Pentru fișa următoare" });
+  assert.equal((await start(work.id, "e1", tech, firstScanId)).sheet.installationComments?.length, 2);
+  assert.equal((await start(work.id, "e1", tech, randomUUID())).sheet.installationComments?.length, 2);
+  const closed = (await close(work.id, first)).sheet;
+  assert.equal(closed.installationComments, undefined);
+  assert.doesNotMatch(JSON.stringify(closed.documentSnapshot), /Prima cerință|A doua cerință|Pentru fișa următoare/);
+  assert.equal((await service.list(tech, work.id)).sheets[0].installationComments, undefined);
+
+  const { workId: continuation } = await service.continueWork(manager, work.id);
+  assert.equal((await service.comments(manager, continuation)).comments.length, 3);
+  await service.edit(manager, continuation, { tehnicieni: ["Tehnician unu"] });
+  assert.deepEqual((await start(continuation, "e2")).sheet.installationComments?.map((comment) => comment.text), ["Pentru fișa următoare"]);
+  assert.deepEqual((await service.comments(manager, work.id)).comments.map((comment) => comment.text),
+    ["Pentru fișa următoare", "A doua cerință", "Prima cerință"]);
+});
+
+test("concurrent first starts cannot both receive the pending installation comments", async () => {
+  const work = await service.create(manager, workInput, randomUUID(), "Cerință distribuită o singură dată");
+  // Give each technician an existing secondary session on a different ticket,
+  // so both can transfer without auto-assigning the other technician.
+  await db.doc("users/tech3").set({ role: "tehnician", displayName: "Tehnician trei" });
+  await db.doc("users/tech4").set({ role: "tehnician", displayName: "Tehnician patru" });
+  const participants = [[tech, "Tehnician unu", "tech3", "Tehnician trei"], [tech2, "Tehnician doi", "tech4", "Tehnician patru"]] as const;
+  for (const [, secondaryName, principalUid, principalName] of participants) {
+    const other = await service.create(manager, { ...workInput, tehnicieni: [principalName, secondaryName] }, randomUUID());
+    await start(other.id, "e1", { uid: principalUid, role: "tehnician" });
+  }
+  const results = await Promise.all([start(work.id, "e1", tech), start(work.id, "e2", tech2)]);
+  assert.equal(results.filter(({ sheet }) => sheet.installationComments?.length === 1).length, 1);
+});
+
+for (const hasEarlierComment of [true, false]) {
+  test(`offline start keeps later comments pending with ${hasEarlierComment ? "one" : "no"} earlier comment`, async () => {
+    const earlier = "Înainte de pornirea offline";
+    const work = await service.create(manager, { ...workInput, tehnicieni: ["Tehnician unu"] }, randomUUID(), hasEarlierComment ? earlier : undefined);
+    const ref = db.doc(`lucrari/${work.id}`);
+    const version = versionOf((await ref.get()).data()!);
+    const before = (await service.comments(manager, work.id)).comments[0];
+    const occurredAt = before?.createdAt || new Date().toISOString();
+    const time = Date.parse(occurredAt);
+    await db.doc("attendance/attendance-test").set({ userId: tech.uid, sessionStart: new Date(time - 1000), status: "active" });
+    await db.doc("mobileOfflineGrants/tech1/grants/grant-test").set({
+      phase2: true, sessionId: "attendance-test", workIds: [work.id],
+      confirmedAt: time - 1000, expiresAt: time + 3600000,
+    });
+    const late = await service.addComment(manager, work.id, { requestId: randomUUID(), text: "După pornirea offline" });
+    assert.ok(Date.parse(late.createdAt) > time);
+    assert.equal(versionOf((await ref.get()).data()!), version);
+    const requestId = randomUUID();
+    const input = { equipmentId: "e1", qrRaw: "QR1", requestId };
+    const offline: Command = {
+      action: "installation", entityId: work.id, mutationId: requestId, attendanceId: "attendance-test",
+      occurredAt, baseVersion: version, payload: { action: "start", ...input },
+      offlineWork: { event: "start", sessionId: "session-test", grantId: "grant-test", deviceId: "device-test", clockDriftMs: 0 },
+    };
+    const result = await service.start(tech, work.id, input, offline);
+    const expected = hasEarlierComment ? [earlier] : [];
+    assert.deepEqual(result.sheet.installationComments?.map((comment) => comment.text) || [], expected);
+    assert.deepEqual((await service.start(tech, work.id, input, offline)).sheet.installationComments?.map((comment) => comment.text) || [], expected);
+    await close(work.id, result.sheet);
+    assert.deepEqual((await start(work.id, "e2")).sheet.installationComments?.map((comment) => comment.text), ["După pornirea offline"]);
+  });
+}
+
+test("wrong QR cannot consume comments and cancellation preserves history without allowing new comments", async () => {
+  const work = await service.create(manager, workInput, randomUUID(), "Verifică alimentarea");
+  await assert.rejects(service.start(tech, work.id, {
+    equipmentId: "e1", qrRaw: "WRONG", requestId: randomUUID(),
+  }), /QR/);
+  const sheet = (await start(work.id)).sheet;
+  assert.equal(sheet.installationComments?.[0].text, "Verifică alimentarea");
+  const append = { requestId: randomUUID(), text: "Comentariu salvat înainte de anulare" };
+  const recorded = await service.addComment(manager, work.id, append);
+  await service.cancel(manager, work.id, "Anulare test");
+  assert.deepEqual(await service.addComment(manager, work.id, append), recorded);
+  await assert.rejects(service.addComment(manager, work.id, { requestId: randomUUID(), text: "Text nou" }), /închis sau anulat/);
+  assert.equal((await service.list(tech, work.id)).sheets[0].installationComments, undefined);
+  assert.deepEqual((await service.comments(manager, work.id)).comments.map((comment) => comment.text), [
+    append.text, "Verifică alimentarea",
+  ]);
+});
+
+test("the management timeline keeps all entries across pages and validates new comments", async () => {
+  const work = await create();
+  assert.deepEqual(await service.comments(manager, work.id), { comments: [], nextCursor: null });
+  await assert.rejects(service.addComment(manager, work.id, { requestId: randomUUID(), text: "  " }), /Introduceți un comentariu/);
+  await assert.rejects(service.addComment(manager, work.id, { requestId: randomUUID(), text: "a".repeat(6001) }), /depășește limita/);
+  for (let i = 1; i <= 27; i += 1) {
+    await service.addComment(manager, work.id, { requestId: randomUUID(), text: `Cerința ${i}` });
+  }
+  const first = await service.comments(manager, work.id);
+  assert.equal(first.comments.length, 25);
+  assert.equal(first.comments[0].text, "Cerința 27");
+  assert.ok(first.nextCursor);
+  const older = await service.comments(manager, work.id, first.nextCursor);
+  assert.deepEqual(older.comments.map((comment) => comment.text), ["Cerința 2", "Cerința 1"]);
+  assert.equal(older.nextCursor, null);
+});
+
+test("the mobile command response exposes installation comments only while the allocated sheet is active", async () => {
+  const work = await service.create(manager, { ...workInput, tehnicieni: ["Tehnician unu"] }, randomUUID(), "Cerință privată");
+  const command: Command = {
+    action: "installation", entityId: work.id, mutationId: randomUUID(), occurredAt: new Date().toISOString(),
+    baseVersion: null, payload: { action: "start", equipmentId: "e1", qrRaw: "QR1" },
+  };
+  const mobile = technicianService(db);
+  const first = await mobile.command(tech.uid, command, "web");
+  assert.equal(first.sheet.installationComments[0].text, "Cerință privată");
+  assert.deepEqual(Object.keys(first.sheet.installationComments[0]).sort(), ["id", "text"]);
+  assert.equal((await db.doc(`mobileCommands/${tech.uid}_${command.mutationId}`).get()).data()?.result.sheet.installationComments, undefined);
+  assert.equal((await mobile.command(tech.uid, command, "web")).sheet.installationComments[0].text, "Cerință privată");
+  assert.deepEqual((await service.list(tech, work.id)).sheets[0].installationComments?.map((row) => row.text), ["Cerință privată"]);
+  await close(work.id, first.sheet);
+  assert.equal((await mobile.command(tech.uid, command, "web")).sheet.installationComments, undefined);
+});
 
 before(async()=>{
  const {readFile}=await import("node:fs/promises");
@@ -827,6 +973,9 @@ test("rules deny direct writes/reads to installation sheets and protected parent
       body: JSON.stringify({ fields }),
     });
   for(const collection of ["mobileCommands","mobileFiles","mobileEffects","installationCommands","trackingPoints","trackingLatest","trackingEvents"]){assert.equal((await patch(`${collection}/forged`,{uid:{stringValue:"tech1"}})).status,403);assert.equal((await fetch(`${root}/${collection}/forged`)).status,403);}
+  const commentsPath = `lucrari/${work.id}/installationComments/forged`;
+  assert.equal((await patch(commentsPath, { text: { stringValue: "direct write" } })).status, 403);
+  assert.equal((await fetch(`${root}/${commentsPath}`)).status, 403);
   assert.equal(
     (
       await patch(`lucrari/${work.id}/installationSheets/forged`, {

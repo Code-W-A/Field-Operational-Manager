@@ -376,7 +376,13 @@ export async function POST(request: NextRequest) {
             flow: `hr_request_${params.recipientType}`,
           },
         })
-        if (evId) await updateEmailEventServer(evId, { status: "sent", messageId: info.messageId })
+        if (evId) {
+          try {
+            await updateEmailEventServer(evId, { status: "sent", messageId: info.messageId })
+          } catch (error) {
+            console.warn("HR request email sent, but email event update failed", evId, error)
+          }
+        }
         return { ok: true, messageId: info.messageId }
       } catch (err: any) {
         if (evId) {
@@ -471,27 +477,33 @@ export async function POST(request: NextRequest) {
         )
       }
 
-      if (requester.email) {
-        results.push(
-          await sendMail({
-            to: requester.email,
-            recipientType: "requester",
-            subject: `Cererea ta a fost înregistrată: ${title}`,
-            text:
-              `Cererea ta a fost înregistrată și trimisă către șeful ierarhic.\n\n` +
-              `Tip: ${kindLabel(String(data.kind || ""))}\n` +
-              `Perioadă/zi: ${requestDateLabel(data)}\n` +
-              `Departament: ${departmentLabel || "—"}\n` +
-              `Status: ${statusLabel(String(data.status || ""))}\n`,
-            attachments: finalAttachments,
-          }),
-        )
+      const requesterEmail = requester.email?.trim()
+      const employeeEmail = employee.email?.trim()
+      const sharedAddress = !!employeeEmail && employeeEmail.toLowerCase() === requesterEmail?.toLowerCase()
+      let requesterDelivered = false
+
+      if (requesterEmail) {
+        const result = await sendMail({
+          to: requesterEmail,
+          recipientType: "requester",
+          subject: `Cererea ta a fost înregistrată: ${title}`,
+          text:
+            `Cererea ta a fost înregistrată și trimisă către șeful ierarhic.\n\n` +
+            `Tip: ${kindLabel(String(data.kind || ""))}\n` +
+            `Perioadă/zi: ${requestDateLabel(data)}\n` +
+            `Departament: ${departmentLabel || "—"}\n` +
+            `Status: ${statusLabel(String(data.status || ""))}\n`,
+          attachments: finalAttachments,
+        })
+        requesterDelivered = result.ok
+        // For a shared address, the employee notification can cover a failed confirmation.
+        if (!sharedAddress || requesterDelivered) results.push(result)
       }
 
-      if (employee.email) {
+      if (employeeEmail && !(sharedAddress && requesterDelivered)) {
         results.push(
           await sendMail({
-            to: employee.email,
+            to: employeeEmail,
             recipientType: "employee",
             subject: `A fost creată o cerere pentru tine: ${title}`,
             text:

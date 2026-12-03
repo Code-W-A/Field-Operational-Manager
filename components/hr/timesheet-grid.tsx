@@ -139,7 +139,7 @@ export function TimesheetGrid({
     }
     // Large screen (> 1800px): 8 columns
     else {
-      columnIds = ["zile_lucrate", "tichete_masa", "ore_prezenta", "banca_ore", "traseu_la", "co", "del", "in"]
+      columnIds = ["zile_lucrate", "tichete_masa", "ore_prezenta", "banca_ore", "ore_suplimentare", "ore_sl", "co", "in"]
     }
     
     return (extraColumns ?? [])
@@ -189,10 +189,10 @@ export function TimesheetGrid({
 
   return (
     <div className={cn("w-full overflow-auto rounded-lg border border-border shadow-sm max-h-[calc(100vh-300px)]", className)}>
-      <div className={compact ? "w-full" : "min-w-[960px]"}>
+      <div className="w-max min-w-full">
         {/* Header */}
         <div
-          className="grid sticky top-0 z-20 bg-white border-b-2 border-gray-200"
+          className="grid w-max sticky top-0 z-20 bg-white border-b-2 border-gray-200"
           style={{ gridTemplateColumns }}
         >
           <div className={cn("sticky left-0 z-30 bg-white border-r border-gray-200 px-3 text-sm font-bold text-gray-900", headerPadding)}>
@@ -229,9 +229,10 @@ export function TimesheetGrid({
                 "traseu_de": "Tr←C",
                 "co": "CO",
                 "del": "DEL",
-                "in": "IN",
+                "in": "Înv",
                 "total_in": "T-IN",
-                "ore_sl": "SL"
+                "ore_suplimentare": "Supl",
+                "ore_sl": "SL+D"
               }
               // Keep rich labels (e.g. with tooltip icon) intact; shorten only plain string labels.
               label = typeof c.label === "string" ? (labelMap[c.id] || c.label) : c.label
@@ -256,12 +257,12 @@ export function TimesheetGrid({
             <div
               key={e.id}
               className={cn(
-                "grid",
+                "grid w-max",
                 idx % 2 === 0 ? "bg-white" : "bg-gray-50/50"
               )}
               style={{ gridTemplateColumns }}
             >
-              <div className={cn("sticky left-0 z-10 bg-inherit border-r border-b border-gray-200 px-3 flex flex-col justify-center", compact ? "py-2 min-h-[40px]" : "py-3 min-h-[64px]")}>
+              <div className={cn("sticky left-0 z-10 border-r border-b border-gray-200 px-3 flex flex-col justify-center", idx % 2 === 0 ? "bg-white" : "bg-gray-50", compact ? "py-2 min-h-[40px]" : "py-3 min-h-[64px]")}>
                 <div className="flex items-center gap-2 min-w-0">
                   {isActiveCell?.(e.id, new Date().getDate()) ? (
                     <span className="inline-block h-2.5 w-2.5 rounded-full bg-emerald-500 shrink-0" title="În pontaj acum" />

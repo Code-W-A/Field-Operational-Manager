@@ -4,6 +4,8 @@ import assert from "node:assert/strict"
 import {
   AUTO_CHECKOUT_ENABLED,
   AUTO_EOD_STOP_ENABLED,
+  autoStopAppliesToSession,
+  billedAutoStopMs,
   clampSessionEndMs,
   endOfLocalDayMs,
   forgottenSessionEndMs,
@@ -13,7 +15,7 @@ test("AUTO_CHECKOUT_ENABLED stays false (depontarea agresivă din timpul zilei r
   assert.equal(AUTO_CHECKOUT_ENABLED, false)
 })
 
-test("AUTO_EOD_STOP_ENABLED este true (plasa de siguranță 23:59 activă)", () => {
+test("AUTO_EOD_STOP_ENABLED este true (plasa de siguranță de la 23:00 activă)", () => {
   assert.equal(AUTO_EOD_STOP_ENABLED, true)
 })
 
@@ -89,4 +91,39 @@ test("clamp: Stop la 00:00 ziua următoare este limitat la program end", () => {
   const stop = new Date(2026, 5, 17, 0, 0, 0).getTime()
   const expected = new Date(2026, 5, 16, 16, 30, 0, 0).getTime()
   assert.equal(clampSessionEndMs(start, stop, "16:30"), expected)
+})
+
+test("depontarea automată de la 23:00 scrie ora de program, nu ora cronului", () => {
+  const start = new Date(2026, 5, 16, 8, 0, 0).getTime()
+  const cron = new Date(2026, 5, 16, 23, 0, 0).getTime()
+  const expected = new Date(2026, 5, 16, 17, 0, 0).getTime()
+  assert.equal(
+    billedAutoStopMs({ sessionStartMs: start, requestedEndMs: cron, programLucruEnd: "17:00", forceEndOfDay: true }),
+    expected,
+  )
+})
+
+test("depontarea automată fără program salvat cade pe 16:30", () => {
+  const start = new Date(2026, 5, 16, 8, 0, 0).getTime()
+  const cron = new Date(2026, 5, 16, 23, 0, 0).getTime()
+  const expected = new Date(2026, 5, 16, 16, 30, 0).getTime()
+  assert.equal(
+    billedAutoStopMs({ sessionStartMs: start, requestedEndMs: cron, programLucruEnd: undefined, forceEndOfDay: true }),
+    expected,
+  )
+})
+
+test("depontarea manuală din aceeași zi rămâne cu ora cerută", () => {
+  const start = new Date(2026, 5, 16, 8, 0, 0).getTime()
+  const manual = new Date(2026, 5, 16, 18, 15, 0).getTime()
+  assert.equal(
+    billedAutoStopMs({ sessionStartMs: start, requestedEndMs: manual, programLucruEnd: "17:00", forceEndOfDay: false }),
+    manual,
+  )
+})
+
+test("o sesiune deja închisă nu intră la depontarea automată", () => {
+  assert.equal(autoStopAppliesToSession("completed"), false)
+  assert.equal(autoStopAppliesToSession("active"), true)
+  assert.equal(autoStopAppliesToSession(undefined), false)
 })

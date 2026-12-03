@@ -1,5 +1,6 @@
 /** Pure validation extracted from Next.js lib/hr/request-validation.ts. */
 import type { HrRequestKind, HrRequestPayload } from "./hr";
+import { overtimeIntervalError } from "./overtime-duration";
 
 function isIsoDate(value: unknown): value is string {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(value ?? ""));
@@ -75,6 +76,9 @@ export function validateHrRequestPayload(
   if (kind === "CORRECT_HOURS" || kind === "ADD_OVERTIME") {
     if (!isIsoDate((payload as { date?: unknown }).date))
       return "Completează o dată calendaristică validă.";
+  }
+  if (kind === "ADD_OVERTIME") {
+    return overtimeIntervalError(payload as Extract<HrRequestPayload, { kind: "ADD_OVERTIME" }>);
   }
   return null;
 }

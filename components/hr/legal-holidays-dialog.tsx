@@ -1,11 +1,12 @@
 "use client"
 
-import { useEffect, useMemo, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog"
 import { Button } from "@/components/ui/button"
 import { Label } from "@/components/ui/label"
 import { Input } from "@/components/ui/input"
 import type { HrHoliday } from "@/lib/hr/types"
+import { resolveOfficialHolidayImport } from "@/lib/hr/public-holidays"
 import { toast } from "@/hooks/use-toast"
 import { formatRomanianDateISO } from "@/lib/utils/date-utils"
 import { formatISODate } from "@/lib/utils/date-utils"
@@ -34,9 +35,16 @@ export function LegalHolidaysDialog({
 }) {
   const initialItems = useMemo(() => normalizeItems(items), [items])
   const [draftItems, setDraftItems] = useState<HrHoliday[]>(initialItems)
+  const draftRef = useRef(draftItems)
+  draftRef.current = draftItems
+  const openRef = useRef(open)
+  openRef.current = open
   const [saving, setSaving] = useState(false)
+  const [importing, setImporting] = useState(false)
+  const importingRef = useRef(false)
   const [newDate, setNewDate] = useState("")
   const [newLabel, setNewLabel] = useState("")
+  const busy = saving || importing
 
   const minIso = `${year}-01-01`
   const maxIso = `${year}-12-31`
@@ -69,6 +77,45 @@ export function LegalHolidaysDialog({
     })
     setNewDate("")
     setNewLabel("")
+  }
+
+  const importOfficial = async () => {
+    if (importingRef.current || saving) return
+    importingRef.current = true
+    setImporting(true)
+    try {
+      const res = await fetch(`/api/hr/public-holidays?year=${year}`, { credentials: "same-origin" })
+      const body = (await res.json().catch(() => null)) as { items?: HrHoliday[]; error?: string } | null
+      const outcome = resolveOfficialHolidayImport({
+        ok: res.ok,
+        body,
+        open: openRef.current,
+        draft: draftRef.current,
+        year,
+      })
+      if (outcome.status === "error") {
+        toast({ title: "Import eșuat", description: outcome.description, variant: "destructive" })
+        return
+      }
+      if (outcome.status === "closed") return
+      draftRef.current = outcome.items
+      setDraftItems(outcome.items)
+      if (outcome.status === "empty") {
+        toast({ title: "Nimic nou", description: outcome.description })
+        return
+      }
+      toast({ title: "Zile importate", description: outcome.description })
+    } catch (err) {
+      console.error("import public holidays failed", err)
+      toast({
+        title: "Import eșuat",
+        description: "Nu am putut prelua sărbătorile din calendarul oficial.",
+        variant: "destructive",
+      })
+    } finally {
+      importingRef.current = false
+      setImporting(false)
+    }
   }
 
   const save = async () => {
@@ -125,14 +172,19 @@ export function LegalHolidaysDialog({
                 placeholder="Ex: Anul Nou"
               />
             </div>
-            <Button type="button" onClick={addHoliday} disabled={saving}>
+            <Button type="button" onClick={addHoliday} disabled={busy}>
               <Plus className="h-4 w-4 mr-2" />
               Adaugă
             </Button>
           </div>
 
           <div className="grid gap-2">
-            <div className="text-sm font-medium text-gray-900">Lista ({draftItems.length})</div>
+            <div className="flex items-center justify-between gap-3">
+              <div className="text-sm font-medium text-gray-900">Lista ({draftItems.length})</div>
+              <Button type="button" variant="outline" size="sm" onClick={importOfficial} disabled={busy}>
+                {importing ? "Import..." : `Importă ${year}`}
+              </Button>
+            </div>
             {draftItems.length === 0 ? (
               <div className="text-sm text-muted-foreground rounded-md border bg-muted/10 px-3 py-2">
                 Nu există sărbători definite pentru acest an.
@@ -161,7 +213,7 @@ export function LegalHolidaysDialog({
                       size="icon"
                       title="Șterge"
                       onClick={() => setDraftItems((prev) => prev.filter((x) => x.date !== h.date))}
-                      disabled={saving}
+                      disabled={busy}
                     >
                       <Trash2 className="h-4 w-4 text-red-600" />
                     </Button>
@@ -176,7 +228,7 @@ export function LegalHolidaysDialog({
           <Button variant="outline" onClick={() => onOpenChange(false)} disabled={saving}>
             Închide
           </Button>
-          <Button onClick={save} disabled={saving}>
+          <Button onClick={save} disabled={busy}>
             {saving ? "Salvez..." : "Salvează"}
           </Button>
         </DialogFooter>

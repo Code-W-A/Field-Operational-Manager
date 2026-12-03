@@ -162,7 +162,12 @@ export type HrRequestPayload =
   | {
       kind: "ADD_OVERTIME";
       date: string; // yyyy-mm-dd
+      /** Durata, păstrată și pentru cererile vechi fără interval. La cele noi e calculată din startTime–endTime. */
       overtimeHours: number;
+      /** HH:mm, opțional. Lipsește la documentele create înainte de interval. */
+      startTime?: string;
+      /** HH:mm, opțional. Lipsește la documentele create înainte de interval. */
+      endTime?: string;
       reason?: string;
     };
 

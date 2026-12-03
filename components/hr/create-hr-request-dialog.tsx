@@ -20,12 +20,7 @@ import { useAuth } from "@/contexts/AuthContext"
 import { technicianFile } from "@/lib/technician/client"
 import { uploadFile } from "@/lib/firebase/storage"
 import { TimeSelector } from "@/components/time-selector"
-import { OvertimeDurationFields } from "@/components/hr/overtime-duration-fields"
-import {
-  isValidOvertimeDuration,
-  overtimeHoursFromParts,
-  type OvertimeDurationParts,
-} from "@/lib/hr/overtime-duration"
+import { formatOvertimeDuration, overtimeHoursFromInterval } from "@/lib/hr/overtime-duration"
 import { validateHrRequestPayload, validateMedicalDocumentFile } from "@/lib/hr/request-validation"
 
 const BLOCKED_OVERLAP_KINDS: HrRequestKind[] = ["CO", "CFP", "CM", "DEL", "IN"]
@@ -101,8 +96,7 @@ export function CreateHrRequestDialog({
   ])
   const [breaks, setBreaks] = useState<Array<{ start: string; end: string }>>([{ start: "12:00", end: "12:30" }])
 
-  // Overtime (ore + minute, granularitate 30 min)
-  const [overtimeDuration, setOvertimeDuration] = useState<OvertimeDurationParts>({ hours: 1, minutes: 0 })
+  const overtimeHours = overtimeHoursFromInterval(startTime, endTime)
 
   const [submitting, setSubmitting] = useState(false)
   const submittingRef = useRef(false)
@@ -165,7 +159,7 @@ export function CreateHrRequestDialog({
     if (kind === "CM") return !!startDate && !!endDate && !!medicalDocumentFile
     if (kind === "IN") return !!date && !!startTime && !!endTime
     if (kind === "CORRECT_HOURS") return !!date && entries.some((e) => e.start && e.end)
-    if (kind === "ADD_OVERTIME") return !!date && isValidOvertimeDuration(overtimeHoursFromParts(overtimeDuration.hours, overtimeDuration.minutes))
+    if (kind === "ADD_OVERTIME") return !!date && overtimeHours !== null
     return false
   }, [
     sectorId,
@@ -178,7 +172,7 @@ export function CreateHrRequestDialog({
     startTime,
     endTime,
     entries,
-    overtimeDuration,
+    overtimeHours,
     medicalDocumentFile,
   ])
 
@@ -219,7 +213,6 @@ export function CreateHrRequestDialog({
     setEndTime("16:00")
     setEntries([{ start: "08:00", end: "16:00" }])
     setBreaks([{ start: "12:00", end: "12:30" }])
-    setOvertimeDuration({ hours: 1, minutes: 0 })
   }
 
   const submit = async () => {
@@ -291,10 +284,13 @@ export function CreateHrRequestDialog({
         }
       } else {
         if (!date) throw new Error("Completează data.")
+        if (overtimeHours === null) throw new Error("Intervalul trebuie să fie din 30 în 30 de minute, cu sfârșitul după început.")
         payload = {
           kind,
           date,
-          overtimeHours: overtimeHoursFromParts(overtimeDuration.hours, overtimeDuration.minutes),
+          startTime,
+          endTime,
+          overtimeHours,
           reason: reason.trim() || undefined,
         }
       }
@@ -475,15 +471,22 @@ export function CreateHrRequestDialog({
           )}
 
           {kind === "ADD_OVERTIME" && (
-            <div className="grid gap-4 md:grid-cols-2">
+            <div className="grid gap-4 md:grid-cols-3">
               <div className="grid gap-2">
                 <Label>Data *</Label>
                 <DateInput value={date} onChange={setDate} />
               </div>
               <div className="grid gap-2">
-                <Label>Durată ore suplimentare *</Label>
-                <OvertimeDurationFields value={overtimeDuration} onChange={setOvertimeDuration} />
+                <Label>Ora început *</Label>
+                <TimeSelector id="overtime-start-time" label="Ora început" value={startTime} onChange={setStartTime} minuteStep={30} />
               </div>
+              <div className="grid gap-2">
+                <Label>Ora sfârșit *</Label>
+                <TimeSelector id="overtime-end-time" label="Ora sfârșit" value={endTime} onChange={setEndTime} minuteStep={30} />
+              </div>
+              <p className="md:col-span-3 text-sm text-muted-foreground">
+                Multiplu de 30 min. Durată: {overtimeHours === null ? "—" : formatOvertimeDuration(overtimeHours)}
+              </p>
             </div>
           )}
 

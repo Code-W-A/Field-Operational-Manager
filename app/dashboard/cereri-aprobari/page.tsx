@@ -37,9 +37,11 @@ import { generateHrRequestDOCX } from "@/lib/hr/request-docx-generator"
 import { OvertimeDurationFields } from "@/components/hr/overtime-duration-fields"
 import {
   formatOvertimeDuration,
+  overtimeHoursFromInterval,
   overtimeHoursFromParts,
   overtimePartsFromHours,
 } from "@/lib/hr/overtime-duration"
+import { validateHrRequestPayload } from "@/lib/hr/request-validation"
 
 function canEditPayload(kind: HrRequestKind) {
   // for now allow editing payload fields for all kinds
@@ -210,6 +212,8 @@ export default function CereriAprobariPage() {
   const saveEdit = async () => {
     if (!user?.uid || !selected || !editPayload) return
     try {
+      const validationError = validateHrRequestPayload(selected.kind, editPayload)
+      if (validationError) throw new Error(validationError)
       setSaving(true)
       setSavingAction("edit")
       await updateHrRequestByManager({
@@ -701,24 +705,67 @@ export default function CereriAprobariPage() {
               ) : null}
 
               {selected.kind === "ADD_OVERTIME" && editPayload.kind === "ADD_OVERTIME" ? (
-                <div className="grid gap-4 md:grid-cols-2">
-                  <div className="grid gap-2">
-                    <Label>Data</Label>
-                    <Input type="date" value={editPayload.date} onChange={(e) => setEditPayload({ ...editPayload, date: e.target.value } as any)} />
+                editPayload.startTime || editPayload.endTime ? (
+                  <div className="grid gap-4 md:grid-cols-3">
+                    <div className="grid gap-2">
+                      <Label>Data</Label>
+                      <Input type="date" value={editPayload.date} onChange={(e) => setEditPayload({ ...editPayload, date: e.target.value })} />
+                    </div>
+                    <div className="grid gap-2">
+                      <Label>Ora început</Label>
+                      <Input
+                        type="time"
+                        step={1800}
+                        value={editPayload.startTime ?? ""}
+                        onChange={(e) => {
+                          const startTime = e.target.value
+                          const hours = overtimeHoursFromInterval(startTime, editPayload.endTime)
+                          setEditPayload({
+                            ...editPayload,
+                            startTime,
+                            overtimeHours: hours ?? editPayload.overtimeHours,
+                          })
+                        }}
+                      />
+                    </div>
+                    <div className="grid gap-2">
+                      <Label>Ora sfârșit</Label>
+                      <Input
+                        type="time"
+                        step={1800}
+                        value={editPayload.endTime ?? ""}
+                        onChange={(e) => {
+                          const endTime = e.target.value
+                          const hours = overtimeHoursFromInterval(editPayload.startTime, endTime)
+                          setEditPayload({
+                            ...editPayload,
+                            endTime,
+                            overtimeHours: hours ?? editPayload.overtimeHours,
+                          })
+                        }}
+                      />
+                    </div>
                   </div>
-                  <div className="grid gap-2">
-                    <Label>Durată ore suplimentare</Label>
-                    <OvertimeDurationFields
-                      value={overtimePartsFromHours(editPayload.overtimeHours)}
-                      onChange={(parts) =>
-                        setEditPayload({
-                          ...editPayload,
-                          overtimeHours: overtimeHoursFromParts(parts.hours, parts.minutes),
-                        })
-                      }
-                    />
+                ) : (
+                  <div className="grid gap-4 md:grid-cols-2">
+                    <div className="grid gap-2">
+                      <Label>Data</Label>
+                      <Input type="date" value={editPayload.date} onChange={(e) => setEditPayload({ ...editPayload, date: e.target.value })} />
+                    </div>
+                    <div className="grid gap-2">
+                      <Label>Durată ore suplimentare</Label>
+                      <OvertimeDurationFields
+                        value={overtimePartsFromHours(editPayload.overtimeHours)}
+                        onChange={(parts) =>
+                          setEditPayload({
+                            ...editPayload,
+                            overtimeHours: overtimeHoursFromParts(parts.hours, parts.minutes),
+                          })
+                        }
+                      />
+                    </div>
                   </div>
-                </div>
+                )
               ) : null}
 
               <div className="grid gap-2">

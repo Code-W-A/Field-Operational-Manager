@@ -255,6 +255,89 @@ async function main() {
     );
     adminPage.on("pageerror", (e) => errors.push(e.message));
     await login(adminPage, "browser-admin");
+    if (process.env.INSTALLATION_COMMENTS_UI_ONLY === "1") {
+      await adminPage.goto(`${origin}/dashboard/lucrari`);
+      await adminPage.getByRole("button", { name: /Adaugă Tichet/ }).click();
+      const dialog = adminPage.getByRole("dialog", { name: "Adaugă Tichet Nou" });
+      await dialog.locator("#tipLucrare").click();
+      await adminPage.getByRole("option", { name: "Instalare", exact: true }).click();
+      const initialComment = dialog.getByLabel("Cerințe de instalare / Comentarii");
+      await initialComment.fill("Instrucțiune introdusă la lansare");
+      await expect(initialComment).toHaveValue("Instrucțiune introdusă la lansare");
+      await expect(dialog.getByLabel("Defect reclamat", { exact: true })).toHaveCount(0);
+
+      await dialog.getByRole("button", { name: "Selectați data", exact: true }).click();
+      const localDate = await adminPage.evaluate(() => new Date().toLocaleDateString("sv-SE"));
+      await adminPage.locator(`time[datetime="${localDate}"]`).click();
+      await dialog.locator("button").filter({ hasText: "Selectați clientul" }).click();
+      await adminPage.getByText("Client browser", { exact: true }).last().click();
+      await dialog.locator("#locatie").click();
+      await adminPage.getByRole("option", { name: "Locație browser", exact: true }).click();
+      await dialog.getByRole("checkbox", { name: /Cameră browser/ }).click();
+      await dialog.locator("#tehnicieni").click();
+      await adminPage.getByText("Tehnician browser", { exact: true }).last().click();
+      await initialComment.click();
+      const creation = adminPage.waitForResponse((response) =>
+        new URL(response.url()).pathname === "/api/installation" && response.request().method() === "POST");
+      await dialog.getByRole("button", { name: "Salvează", exact: true }).click();
+      const created = await creation;
+      assert.equal(created.status(), 200, await created.text());
+      const createdWork = await created.json();
+      assert.equal(createdWork.installationComment, undefined);
+      const detailUrl = `${origin}/dashboard/lucrari/${createdWork.id}`;
+      await adminPage.goto(detailUrl);
+      const commentField = adminPage.getByLabel("Comentariu pentru următoarea fișă");
+      const commentText = "Verifică alimentarea înainte de montaj.";
+      await commentField.fill(commentText);
+      const addComment = adminPage.getByRole("button", { name: "Adaugă comentariu", exact: true });
+      const commentEndpoint = `**/api/lucrari/${createdWork.id}/installation`;
+      const sentRequests: string[] = [];
+      await adminPage.route(commentEndpoint, async (route) => {
+        const request = route.request();
+        if (request.method() !== "POST" || request.postDataJSON()?.action !== "add_comment") {
+          await route.continue();
+          return;
+        }
+        sentRequests.push(request.postDataJSON().requestId);
+        const response = await route.fetch();
+        if (sentRequests.length === 1 && response.ok()) {
+          await route.abort("failed");
+        } else {
+          await route.fulfill({ response });
+        }
+      });
+      await addComment.click();
+      await expect(adminPage.getByRole("alert").filter({ hasText: /fetch|comentariul/i })).toBeVisible();
+      await expect(commentField).toHaveValue(commentText);
+      await addComment.click();
+      const timeline = adminPage.getByRole("list", { name: "Istoric cerințe de instalare" });
+      await expect(timeline.getByText(commentText, { exact: true })).toBeVisible();
+      assert.equal(sentRequests.length, 2);
+      assert.equal(sentRequests[0], sentRequests[1]);
+      await adminPage.unroute(commentEndpoint);
+      await expect(timeline.getByText("Instrucțiune introdusă la lansare", { exact: true })).toBeVisible();
+      await expect(timeline.getByText(/Admin browser/)).toHaveCount(2);
+      await adminPage.reload();
+      await expect(timeline.getByText(commentText, { exact: true })).toBeVisible();
+      await expect(timeline.getByText(commentText, { exact: true })).toHaveCount(1);
+
+      const { sheet } = await service.start(tech, createdWork.id, {
+        equipmentId: "browser-equipment2", qrRaw: "BROWSER2", requestId: "browser-comment-sheet",
+      });
+      const queued = "Comentariu pentru o altă fișă.";
+      await commentField.fill(queued);
+      await adminPage.getByRole("button", { name: "Adaugă comentariu", exact: true }).click();
+      await expect(timeline.getByText(queued, { exact: true })).toBeVisible();
+      await login(page, "browser-tech");
+      await page.goto(`${detailUrl}/instalare?sheetId=${encodeURIComponent(sheet.id)}`);
+      await expect(page.getByText(commentText, { exact: true })).toBeVisible();
+      await expect(page.getByText("Instrucțiune introdusă la lansare", { exact: true })).toBeVisible();
+      await expect(page.getByText(queued, { exact: true })).toHaveCount(0);
+      await expect(page.getByLabel("Comentariu pentru următoarea fișă")).toHaveCount(0);
+      assert.deepEqual(errors, []);
+      console.log("BROWSER PASS installation comments: create field, manager timeline, persistent history and technician sheet isolation.");
+      return;
+    }
     if (process.env.INSTALLATION_DELETE_UI_ONLY === "1") {
       const detailUrl = `${origin}/dashboard/lucrari/${work.id}`;
       const deleteButton = adminPage.getByRole("button", {

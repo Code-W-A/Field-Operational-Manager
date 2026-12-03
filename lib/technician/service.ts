@@ -50,7 +50,7 @@ import { installationService } from "@/lib/installations/service";
 import { resolveDocumentClientSnapshot } from "@/lib/work-documents/document-client-snapshot";
 import { resolveTicketLocation } from "@/firebase-functions/src/client-ticket-sync";
 import { validateHrRequestCreateInput } from "@/lib/hr/request-validation";
-import { isValidOvertimeDuration } from "@/lib/hr/overtime-duration";
+import { isValidOvertimeDuration, overtimeIntervalError } from "@/lib/hr/overtime-duration";
 import { buildAttendanceTimesheetCell } from "@/lib/attendance/sync-timesheet-merge";
 import { buildAttendanceEntriesFromSessions } from "@/lib/attendance/sync-timesheet-entries";
 import { finalizeOpenExtraTimeLogs } from "@/lib/attendance/extra-time-state";
@@ -300,7 +300,17 @@ export function technicianService(db: Firestore) {
         "Identificator reutilizat pentru altă comandă.",
         409,
       );
-      return previous.data()!.result;
+      const result = previous.data()!.result;
+      if (c.action === "installation" && result?.sheet?.hasInstallationComments) {
+        try {
+          const current = await installationService(db).list(a, c.entityId, undefined, result.sheet.id);
+          const installationComments = current.sheets[0]?.installationComments;
+          if (installationComments) return { ...result, sheet: { ...result.sheet, installationComments } };
+        } catch {
+          // A receipt still confirms the original operation if the sheet is no longer accessible.
+        }
+      }
+      return result;
     }
     if (c.action === "installation") {
       const svc = installationService(db),
@@ -338,10 +348,15 @@ export function technicianService(db: Firestore) {
       };
       check(actions[p.action], "Acțiune de instalare invalidă.");
       const result = serial(await actions[p.action]());
+      const receiptResult = result?.sheet?.installationComments ? {
+        ...result,
+        sheet: { ...result.sheet },
+      } : result;
+      if (receiptResult !== result) delete receiptResult.sheet.installationComments;
       await receipt.set({
         uid,
         fingerprint: locationCommandFingerprint(c),
-        result,
+        result: receiptResult,
         createdAt: FieldValue.serverTimestamp(),
       });
       return result;
@@ -1233,11 +1248,16 @@ export function technicianService(db: Firestore) {
     }
     const error = validateHrRequestCreateInput(req as any);
     check(!error, error || "Cerere invalidă.");
-    if (req.kind === "ADD_OVERTIME")
-      check(
-        isValidOvertimeDuration(req.payload.overtimeHours),
-        "Durata orelor suplimentare este invalidă.",
-      );
+    if (req.kind === "ADD_OVERTIME") {
+      const intervalError = overtimeIntervalError(req.payload);
+      check(!intervalError, intervalError || "Intervalul orelor suplimentare este invalid.");
+      const hasInterval = String(req.payload.startTime ?? "").trim() && String(req.payload.endTime ?? "").trim();
+      if (!hasInterval)
+        check(
+          isValidOvertimeDuration(req.payload.overtimeHours),
+          "Durata orelor suplimentare este invalidă.",
+        );
+    }
     const existing = await tx.get(
       db.collection("hrRequests").where("employeeId", "==", e.id),
     );

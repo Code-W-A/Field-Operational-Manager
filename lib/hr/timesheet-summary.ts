@@ -1,7 +1,8 @@
 import type { Employee, HrDefaults, HrHoliday, HrRequest, TimesheetCell, TimesheetMonth, TimesheetMonthKey } from "@/lib/hr/types"
+import { normalizeOvertimeHoursValue, overtimeHoursFromInterval } from "@/lib/hr/overtime-duration"
+import { sumTechnicianReportHours, type TechnicianReport } from "@/lib/hr/report-worked-hours"
 import {
   getConfiguredBreak,
-  getExpectedWorkMinutes,
   getTimesheetCellMinutes,
   overlapMinutes,
   parseHM,
@@ -20,7 +21,10 @@ export type EmployeeTimesheetSummary = {
   co: number
   del: number
   totalTimpIN: number
+  oreSuplimentare: number
   oreSarbatoriLegale: number
+  /** Adevărat doar pentru tehnicieni, când coloana vine din rapoarte. */
+  oreLucrateEfectivAplicabil: boolean
   oreC1: number
   oreC2: number
   oreC3: number
@@ -33,6 +37,32 @@ export type EmployeeTimesheetSummary = {
 export type OvertimeBankSummary = {
   overtime: number
   display: string
+}
+
+/** Norma folosită la banca de ore: 8 ore pentru fiecare zi cu cod WORK. */
+export const HOUR_BANK_NORM_HOURS = 8
+
+export type TimesheetDayContribution = {
+  date: string
+  hours: number
+  source: string
+}
+
+export type TimesheetSummaryBreakdown = {
+  prezenta: TimesheetDayContribution[]
+  banca: TimesheetDayContribution[]
+  traseuLa: TimesheetDayContribution[]
+  traseuDe: TimesheetDayContribution[]
+  invoire: TimesheetDayContribution[]
+  suplimentare: TimesheetDayContribution[]
+  sarbatoriDuminica: TimesheetDayContribution[]
+  lucrateEfectiv: TimesheetDayContribution[]
+}
+
+export type EmployeeTimesheetView = {
+  summary: EmployeeTimesheetSummary
+  breakdown: TimesheetSummaryBreakdown
+  bank: OvertimeBankSummary
 }
 
 export function daysInMonthFromKey(monthKey: TimesheetMonthKey): number {
@@ -111,6 +141,45 @@ function sumEntryMinutes(entries: TimesheetEntry[], predicate: (entry: Timesheet
   }, 0)
 }
 
+function isoDay(monthKey: string, day: number) {
+  return `${monthKey}-${String(day).padStart(2, "0")}`
+}
+
+function emptyBreakdown(): TimesheetSummaryBreakdown {
+  return {
+    prezenta: [],
+    banca: [],
+    traseuLa: [],
+    traseuDe: [],
+    invoire: [],
+    suplimentare: [],
+    sarbatoriDuminica: [],
+    lucrateEfectiv: [],
+  }
+}
+
+function isOvertimeEntry(entry: TimesheetEntry) {
+  return entry.sourceRequestKind === "ADD_OVERTIME" || normalizeKey(String(entry.project || "")) === "ore suplimentare"
+}
+
+/** Orele din zi, fără intrările venite din cererea de ore suplimentare (se adună separat). */
+function workedHoursExcludingOvertimeRequests(cell: TimesheetCell, defaultBreak: HMRange | null) {
+  const entries = (cell.entries ?? []) as TimesheetEntry[]
+  const kept = entries.filter((entry) => !isOvertimeEntry(entry))
+  if (kept.length > 0) {
+    return getTimesheetCellMinutes({ cell: { ...cell, entries: kept }, defaultBreak }) / 60
+  }
+  if (entries.length > 0) return 0
+  const stored = Number(cell.hours)
+  return Number.isFinite(stored) && stored > 0 ? stored : 0
+}
+
+function approvedOvertimeHours(payload: { overtimeHours?: unknown; startTime?: unknown; endTime?: unknown } | null | undefined) {
+  const fromField = normalizeOvertimeHoursValue(payload?.overtimeHours)
+  if (fromField > 0) return fromField
+  return overtimeHoursFromInterval(payload?.startTime, payload?.endTime) ?? 0
+}
+
 function approvedKindByDay(params: {
   employeeId: string
   monthKey: TimesheetMonthKey
@@ -136,7 +205,7 @@ function approvedKindByDay(params: {
   return map
 }
 
-export function calculateEmployeeTimesheetSummary(params: {
+function calculateEmployeeTimesheetBuilt(params: {
   employeeId: string
   monthKey: TimesheetMonthKey
   timesheet?: TimesheetMonth | null
@@ -144,11 +213,16 @@ export function calculateEmployeeTimesheetSummary(params: {
   hrDefaults?: HrDefaults | null
   requests?: HrRequest[]
   holidays?: HrHoliday[]
-}): EmployeeTimesheetSummary {
+  /** Numele sub care tehnicianul apare pe rapoarte. Lipsă sau gol: coloana nu se aplică. */
+  technicianNames?: string[]
+  reports?: TechnicianReport[]
+}): { summary: EmployeeTimesheetSummary; breakdown: TimesheetSummaryBreakdown; workDays: number } {
   let zileLucrate = 0
   let ticheteMasa = 0
   let orePrezenta = 0
   let oreLucrateEfectiv = 0
+  let oreLucrateEfectivAplicabil = false
+  let oreSuplimentare = 0
   let oreSarbatoriLegale = 0
   let co = 0
   let del = 0
@@ -162,6 +236,8 @@ export function calculateEmployeeTimesheetSummary(params: {
   let oreC5 = 0
   let oreC6 = 0
   let oreC7 = 0
+  let workDays = 0
+  const breakdown = emptyBreakdown()
 
   const holidayLabelsByDay: Record<number, string | undefined> = {}
   const prefix = `${params.monthKey}-`
@@ -255,15 +331,31 @@ export function calculateEmployeeTimesheetSummary(params: {
       oreC5 += Math.max(0, pontajOutside - 240) / 60
     }
 
+    const dayIso = isoDay(params.monthKey, day)
+    if (toClientMinutesTotal > 0) {
+      breakdown.traseuLa.push({ date: dayIso, hours: round2(toClientMinutesTotal / 60), source: "Traseu către client" })
+    }
+    if (toHomeMinutesTotal > 0) {
+      breakdown.traseuDe.push({ date: dayIso, hours: round2(toHomeMinutesTotal / 60), source: "Traseu către casă" })
+    }
+
+    if (isHoliday || isSunday) {
+      const worked = workedHoursExcludingOvertimeRequests(cell, defaultBreak)
+      if (worked > 0) {
+        oreSarbatoriLegale += worked
+        breakdown.sarbatoriDuminica.push({ date: dayIso, hours: round2(worked), source: "Pontaj" })
+      }
+    }
+
     if (cell.code === "WORK") {
       const hours = getTimesheetCellMinutes({ cell, defaultBreak }) / 60
       orePrezenta += hours
-      oreLucrateEfectiv += hours
+      workDays += 1
+      breakdown.banca.push({ date: dayIso, hours: round2(hours), source: "Normă 8h" })
+      if (hours > 0) breakdown.prezenta.push({ date: dayIso, hours: round2(hours), source: "Pontaj" })
       if (!isWeekendOrHoliday && !isExcludedByApprovedRequest && hours > 0) {
         ticheteMasa += 1
       }
-    } else if (cell.code === "SL") {
-      oreSarbatoriLegale += Number(cell.hours ?? 8)
     }
   }
 
@@ -276,12 +368,46 @@ export function calculateEmployeeTimesheetSummary(params: {
       del += countDaysInRangeForMonth(params.monthKey, payload.startDate, payload.endDate)
     } else if (request.kind === "IN" && payload?.date && payload?.startTime && payload?.endTime) {
       if (String(payload.date).startsWith(params.monthKey)) {
-        totalTimpIN += hoursFromInterval(payload.startTime, payload.endTime)
+        const hours = hoursFromInterval(payload.startTime, payload.endTime)
+        totalTimpIN += hours
+        if (hours > 0) {
+          breakdown.invoire.push({ date: String(payload.date), hours: round2(hours), source: "Cerere învoire" })
+        }
+      }
+    } else if (request.kind === "ADD_OVERTIME" && payload?.date && String(payload.date).startsWith(params.monthKey)) {
+      const date = String(payload.date)
+      const day = Number(date.slice(`${params.monthKey}-`.length))
+      if (!Number.isFinite(day) || day < 1 || day > dim) continue
+      const hours = approvedOvertimeHours(payload)
+      if (hours <= 0) continue
+      const dow = new Date(Number(params.monthKey.slice(0, 4)), Number(params.monthKey.slice(5, 7)) - 1, day).getDay()
+      const premiumDay = dow === 0 || Boolean(holidayLabelsByDay[day])
+      const line = { date, hours: round2(hours), source: "Cerere ore suplimentare" }
+      if (premiumDay) {
+        oreSarbatoriLegale += hours
+        breakdown.sarbatoriDuminica.push(line)
+      } else {
+        oreSuplimentare += hours
+        breakdown.suplimentare.push(line)
       }
     }
   }
 
-  return {
+  const technicianNames = (params.technicianNames ?? []).map((name) => String(name || "").trim()).filter(Boolean)
+  if (technicianNames.length > 0) {
+    const fromReports = sumTechnicianReportHours({
+      monthKey: params.monthKey,
+      names: technicianNames,
+      reports: params.reports,
+    })
+    oreLucrateEfectiv = fromReports.hours
+    oreLucrateEfectivAplicabil = true
+    breakdown.lucrateEfectiv = fromReports.days
+  }
+
+  breakdown.sarbatoriDuminica.sort((a, b) => a.date.localeCompare(b.date) || a.source.localeCompare(b.source))
+
+  const summary: EmployeeTimesheetSummary = {
     zileLucrate,
     ticheteMasa,
     orePrezenta,
@@ -291,7 +417,9 @@ export function calculateEmployeeTimesheetSummary(params: {
     co,
     del,
     totalTimpIN: round2(totalTimpIN),
-    oreSarbatoriLegale,
+    oreSuplimentare: round2(oreSuplimentare),
+    oreSarbatoriLegale: round2(oreSarbatoriLegale),
+    oreLucrateEfectivAplicabil,
     oreC1: round2(oreC1),
     oreC2: round2(oreC2),
     oreC3: round2(oreC3),
@@ -299,6 +427,41 @@ export function calculateEmployeeTimesheetSummary(params: {
     oreC5: round2(oreC5),
     oreC6: round2(oreC6),
     oreC7: round2(oreC7),
+  }
+
+  return { summary, breakdown, workDays }
+}
+
+export function calculateEmployeeTimesheetSummary(params: {
+  employeeId: string
+  monthKey: TimesheetMonthKey
+  timesheet?: TimesheetMonth | null
+  employee?: Employee | null
+  hrDefaults?: HrDefaults | null
+  requests?: HrRequest[]
+  holidays?: HrHoliday[]
+  technicianNames?: string[]
+  reports?: TechnicianReport[]
+}): EmployeeTimesheetSummary {
+  return calculateEmployeeTimesheetBuilt(params).summary
+}
+
+export function calculateEmployeeTimesheetView(params: {
+  employeeId: string
+  monthKey: TimesheetMonthKey
+  timesheet?: TimesheetMonth | null
+  employee?: Employee | null
+  hrDefaults?: HrDefaults | null
+  requests?: HrRequest[]
+  holidays?: HrHoliday[]
+  technicianNames?: string[]
+  reports?: TechnicianReport[]
+}): EmployeeTimesheetView {
+  const built = calculateEmployeeTimesheetBuilt(params)
+  return {
+    summary: built.summary,
+    breakdown: built.breakdown,
+    bank: calculateOvertimeBankFromSummary(built.summary, built.workDays, HOUR_BANK_NORM_HOURS),
   }
 }
 
@@ -323,12 +486,6 @@ export function calculateEmployeeOvertimeBank(params: {
   requests?: HrRequest[]
   holidays?: HrHoliday[]
 }): OvertimeBankSummary {
-  const summary = calculateEmployeeTimesheetSummary(params)
-  let workDays = 0
-  const dim = daysInMonthFromKey(params.monthKey)
-  for (let day = 1; day <= dim; day++) {
-    if (params.timesheet?.days?.[String(day)]?.code === "WORK") workDays++
-  }
-  const expectedWorkHoursPerDay = getExpectedWorkMinutes(params.employee, params.hrDefaults) / 60
-  return calculateOvertimeBankFromSummary(summary, workDays, expectedWorkHoursPerDay)
+  const built = calculateEmployeeTimesheetBuilt(params)
+  return calculateOvertimeBankFromSummary(built.summary, built.workDays, HOUR_BANK_NORM_HOURS)
 }

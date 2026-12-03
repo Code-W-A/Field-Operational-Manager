@@ -13,6 +13,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 
 import { TimesheetLegend } from "@/components/hr/timesheet-legend"
 import { TimesheetGrid } from "@/components/hr/timesheet-grid"
+import { SummaryDayBreakdown } from "@/components/hr/summary-day-breakdown"
 import { TimesheetListView } from "@/components/hr/timesheet-list-view"
 import { DayEntryPopover } from "@/components/hr/day-entry-popover"
 import { AddDayEntryDialog } from "@/components/hr/add-day-entry-dialog"
@@ -65,7 +66,8 @@ import {
   type HMRange,
   isValidHMRange,
 } from "@/lib/hr/time-calc"
-import { calculateEmployeeOvertimeBank, calculateEmployeeTimesheetSummary } from "@/lib/hr/timesheet-summary"
+import { calculateEmployeeTimesheetSummary, calculateEmployeeTimesheetView } from "@/lib/hr/timesheet-summary"
+import type { TechnicianReport } from "@/lib/hr/report-worked-hours"
 
 function InfoTooltipButton({
   tooltip,
@@ -123,6 +125,21 @@ function toMonthInputValue(monthKey: TimesheetMonthKey) {
 function fromMonthInputValue(v: string): TimesheetMonthKey {
   // HTML month input returns yyyy-MM
   return v as TimesheetMonthKey
+}
+
+function technicianNamesForEmployee(
+  employee: Employee,
+  technicians: Array<{ uid: string; displayName: string }>,
+): string[] {
+  const full = getEmployeeFullName(employee).trim()
+  const linked =
+    technicians.find((tech) => employee.userUid && tech.uid === employee.userUid) ??
+    technicians.find((tech) => full && normalizeNameForMatch(tech.displayName) === normalizeNameForMatch(full))
+  if (!linked) return []
+  const names = new Set<string>()
+  if (linked.displayName.trim()) names.add(linked.displayName.trim())
+  if (full) names.add(full)
+  return [...names]
 }
 
 function normalizeNameForMatch(value: string | undefined | null): string {
@@ -330,6 +347,8 @@ export default function CondicaPrezentaPage() {
   const [legendOpen, setLegendOpen] = useState(false)
   const [holidaysOpen, setHolidaysOpen] = useState(false)
   const [holidays, setHolidays] = useState<HrHoliday[]>([])
+  const [technicianUsers, setTechnicianUsers] = useState<Array<{ uid: string; displayName: string }>>([])
+  const [reportsByName, setReportsByName] = useState<Record<string, TechnicianReport[]>>({})
   const [editApprovedRequestOpen, setEditApprovedRequestOpen] = useState(false)
   const [editApprovedRequestSaving, setEditApprovedRequestSaving] = useState(false)
   const [editApprovedPayload, setEditApprovedPayload] = useState<any>(null)
@@ -389,6 +408,76 @@ export default function CondicaPrezentaPage() {
     })
     return () => unsub()
   }, [])
+
+  useEffect(() => {
+    const q = query(collection(db, "users"), where("role", "==", "tehnician"))
+    const unsub = onSnapshot(
+      q,
+      (snapshot) => {
+        setTechnicianUsers(
+          snapshot.docs.map((docSnap) => ({
+            uid: docSnap.id,
+            displayName: String(docSnap.data()?.displayName || ""),
+          })),
+        )
+      },
+      () => setTechnicianUsers([]),
+    )
+    return () => unsub()
+  }, [])
+
+  const technicianReportNames = useMemo(() => {
+    const names = new Set<string>()
+    for (const employee of employees) {
+      for (const name of technicianNamesForEmployee(employee, technicianUsers)) names.add(name)
+    }
+    return [...names].sort()
+  }, [employees, technicianUsers])
+
+  useEffect(() => {
+    if (technicianReportNames.length === 0) {
+      setReportsByName({})
+      return
+    }
+    const unsubs = technicianReportNames.map((name) =>
+      onSnapshot(
+        query(collection(db, "lucrari"), where("tehnicieni", "array-contains", name)),
+        (snapshot) => {
+          const rows: TechnicianReport[] = snapshot.docs.map((docSnap) => {
+            const data = docSnap.data() as any
+            const snapshotData = data?.raportSnapshot
+            return {
+              id: docSnap.id,
+              tehnicieni: Array.isArray(data?.tehnicieni) ? data.tehnicieni.map(String) : [],
+              durataInterventie: data?.durataInterventie ? String(data.durataInterventie) : undefined,
+              timpSosire: data?.timpSosire ? String(data.timpSosire) : undefined,
+              timpPlecare: data?.timpPlecare ? String(data.timpPlecare) : undefined,
+              dataSosire: data?.dataSosire ? String(data.dataSosire) : undefined,
+              raportSnapshot: snapshotData
+                ? {
+                    durataInterventie: snapshotData.durataInterventie ? String(snapshotData.durataInterventie) : undefined,
+                    timpPlecare: snapshotData.timpPlecare ? String(snapshotData.timpPlecare) : undefined,
+                  }
+                : undefined,
+            }
+          })
+          setReportsByName((prev) => ({ ...prev, [name]: rows }))
+        },
+        () => setReportsByName((prev) => ({ ...prev, [name]: [] })),
+      ),
+    )
+    return () => unsubs.forEach((unsub) => unsub())
+  }, [technicianReportNames])
+
+  const technicianReports = useMemo(() => {
+    const byId = new Map<string, TechnicianReport>()
+    for (const name of technicianReportNames) {
+      for (const row of reportsByName[name] ?? []) {
+        if (row.id) byId.set(row.id, row)
+      }
+    }
+    return [...byId.values()]
+  }, [reportsByName, technicianReportNames])
 
   useEffect(() => {
     let unsub: null | (() => void) = null
@@ -620,17 +709,43 @@ export default function CondicaPrezentaPage() {
     return (e - s) / 60
   }
 
+  const timesheetViews = useMemo(() => {
+    const map = new Map<string, ReturnType<typeof calculateEmployeeTimesheetView>>()
+    for (const employee of employees) {
+      map.set(
+        employee.id,
+        calculateEmployeeTimesheetView({
+          employeeId: employee.id,
+          monthKey,
+          timesheet: timesheets.find((t) => t.employeeId === employee.id && t.monthKey === monthKey) ?? null,
+          employee,
+          hrDefaults,
+          requests: leaveRequests,
+          holidays,
+          technicianNames: technicianNamesForEmployee(employee, technicianUsers),
+          reports: technicianReports,
+        }),
+      )
+    }
+    return map
+  }, [employees, monthKey, timesheets, hrDefaults, leaveRequests, holidays, technicianUsers, technicianReports])
+
   const getSummary = (employeeId: string) => {
-    return calculateEmployeeTimesheetSummary({
-      employeeId,
-      monthKey,
-      timesheet: getEmployeeTimesheet(employeeId),
-      employee: employeeById[employeeId],
-      hrDefaults,
-      requests: leaveRequests,
-      holidays,
-    })
+    return (
+      timesheetViews.get(employeeId)?.summary ??
+      calculateEmployeeTimesheetSummary({
+        employeeId,
+        monthKey,
+        timesheet: getEmployeeTimesheet(employeeId),
+        employee: employeeById[employeeId],
+        hrDefaults,
+        requests: leaveRequests,
+        holidays,
+      })
+    )
   }
+
+  const getBreakdown = (employeeId: string) => timesheetViews.get(employeeId)?.breakdown
 
   const openEdit = (params: { employeeId: string; day: number; anchorRect: { top: number; left: number; right: number; bottom: number; width: number; height: number } }) => {
     const same = selectedEmployeeId === params.employeeId && selectedDay === params.day
@@ -817,15 +932,7 @@ export default function CondicaPrezentaPage() {
   }
 
   const calculateOvertimeBank = (employeeId: string) => {
-    return calculateEmployeeOvertimeBank({
-      employeeId,
-      monthKey,
-      timesheet: getEmployeeTimesheet(employeeId),
-      employee: employeeById[employeeId],
-      hrDefaults,
-      requests: leaveRequests,
-      holidays,
-    })
+    return timesheetViews.get(employeeId)?.bank ?? { overtime: 0, display: "+0.0h" }
   }
 
   const kpis = useMemo(
@@ -935,7 +1042,7 @@ export default function CondicaPrezentaPage() {
                   <b>Ore prezență</b> = suma orelor trecute în condică pentru zilele de <b>lucru</b> (WORK).
                 </div>
                 <div className="text-muted-foreground">
-                  Dacă într-o zi de lucru nu este trecut un număr de ore, se consideră <b>8 ore</b>. Zilele care nu sunt „WORK” nu intră aici.
+                  Zilele care nu sunt „WORK” nu intră aici. Click pe sumă arată zilele.
                 </div>
               </div>
             }
@@ -944,7 +1051,12 @@ export default function CondicaPrezentaPage() {
         widthPx: 110,
         render: (e) => {
           const orePrezenta = getSummary(e.id).orePrezenta
-          return minutesToHM(Math.round(Number(orePrezenta || 0) * 60))
+          return (
+            <SummaryDayBreakdown
+              value={minutesToHM(Math.round(Number(orePrezenta || 0) * 60))}
+              lines={getBreakdown(e.id)?.prezenta ?? []}
+            />
+          )
         },
       },
       {
@@ -956,7 +1068,11 @@ export default function CondicaPrezentaPage() {
               <div className="space-y-2">
                 <div className="font-semibold">Formula</div>
                 <div>
-                  În acest moment este identic cu <b>Ore prezență</b>: suma orelor din condică pentru zilele de lucru (WORK).
+                  Doar pentru <b>tehnicieni</b>. Suma duratelor din rapoartele în care apar în luna selectată.
+                  Dacă sunt mai mulți tehnicieni pe același raport, fiecare primește durata întreagă.
+                </div>
+                <div className="text-muted-foreground">
+                  Nu se calculează din condică. Pentru ceilalți salariați coloana rămâne goală.
                 </div>
               </div>
             }
@@ -964,8 +1080,15 @@ export default function CondicaPrezentaPage() {
         ),
         widthPx: 140,
         render: (e) => {
-          const oreLucrateEfectiv = getSummary(e.id).oreLucrateEfectiv
-          return minutesToHM(Math.round(Number(oreLucrateEfectiv || 0) * 60))
+          const summary = getSummary(e.id)
+          if (!summary.oreLucrateEfectivAplicabil) return "—"
+          return (
+            <SummaryDayBreakdown
+              value={minutesToHM(Math.round(Number(summary.oreLucrateEfectiv || 0) * 60))}
+              lines={getBreakdown(e.id)?.lucrateEfectiv ?? []}
+              emptyLabel="Niciun raport în luna aceasta."
+            />
+          )
         },
       },
       { 
@@ -977,10 +1100,10 @@ export default function CondicaPrezentaPage() {
               <div className="space-y-2">
                 <div className="font-semibold">Formula</div>
                 <div>
-                  <b>Bancă</b> = (total ore de lucru din condică) − (8 ore × numărul zilelor de lucru).
+                  <b>Bancă</b> = ore de prezență − (8 ore × numărul zilelor cu cod WORK).
                 </div>
                 <div className="text-muted-foreground">
-                  Pozitiv = peste normă; negativ = sub normă. Se calculează doar pe zilele de lucru (WORK).
+                  Pozitiv = peste normă; negativ = sub normă. Concediile și zilele fără WORK nu scad banca.
                 </div>
               </div>
             }
@@ -989,13 +1112,20 @@ export default function CondicaPrezentaPage() {
         widthPx: 110, 
         render: (e) => {
           const bank = calculateOvertimeBank(e.id)
+          const days = getBreakdown(e.id)?.banca ?? []
           return (
-            <span className={cn(
-              "font-semibold",
-              bank.overtime > 0 ? "text-emerald-600" : bank.overtime < 0 ? "text-rose-600" : "text-muted-foreground"
-            )}>
-              {bank.display}
-            </span>
+            <SummaryDayBreakdown
+              lines={days}
+              footer={days.length ? `Bancă = prezență − 8 × ${days.length} zile WORK` : undefined}
+              value={
+                <span className={cn(
+                  "font-semibold",
+                  bank.overtime > 0 ? "text-emerald-600" : bank.overtime < 0 ? "text-rose-600" : "text-muted-foreground"
+                )}>
+                  {bank.display}
+                </span>
+              }
+            />
           )
         }
       },
@@ -1016,7 +1146,12 @@ export default function CondicaPrezentaPage() {
           />
         ),
         widthPx: 130,
-        render: (e) => getSummary(e.id).oreTraseuLaClient,
+        render: (e) => (
+          <SummaryDayBreakdown
+            value={getSummary(e.id).oreTraseuLaClient}
+            lines={getBreakdown(e.id)?.traseuLa ?? []}
+          />
+        ),
       },
       {
         id: "traseu_de",
@@ -1034,7 +1169,12 @@ export default function CondicaPrezentaPage() {
           />
         ),
         widthPx: 140,
-        render: (e) => getSummary(e.id).oreTraseuDeLaClient,
+        render: (e) => (
+          <SummaryDayBreakdown
+            value={getSummary(e.id).oreTraseuDeLaClient}
+            lines={getBreakdown(e.id)?.traseuDe ?? []}
+          />
+        ),
       },
       {
         id: "co",
@@ -1077,192 +1217,78 @@ export default function CondicaPrezentaPage() {
         id: "in",
         label: (
           <ColumnInfoLabel
-            label="Ore IN"
+            label="Ore Învoire"
             tooltip={
               <div className="space-y-2">
                 <div className="font-semibold">Formula</div>
                 <div>
-                  <b>Ore IN</b> = suma duratelor din cererile <b>IN aprobate</b> (ora final − ora start), pentru zile din luna selectată.
+                  <b>Ore Învoire</b> = suma duratelor din cererile <b>IN aprobate</b> (ora final − ora start), pentru zile din luna selectată.
                 </div>
               </div>
             }
           />
         ),
-        widthPx: 90,
-        render: (e) => getSummary(e.id).totalTimpIN,
+        widthPx: 110,
+        render: (e) => (
+          <SummaryDayBreakdown
+            value={getSummary(e.id).totalTimpIN}
+            lines={getBreakdown(e.id)?.invoire ?? []}
+          />
+        ),
       },
       {
-        id: "ore_sl",
+        id: "ore_suplimentare",
         label: (
           <ColumnInfoLabel
-            label="Ore sărbători legale"
+            label="Ore suplimentare"
             tooltip={
               <div className="space-y-2">
-                <div className="font-semibold">Formula</div>
+                <div className="font-semibold">150%</div>
                 <div>
-                  <b>Ore SL</b> = suma orelor trecute în condică pentru zile marcate ca <b>SL</b> (sărbători legale).
+                  Suma cererilor de <b>ore suplimentare aprobate</b>, pentru toți salariații, în zilele de luni–sâmbătă care nu sunt sărbătoare legală.
                 </div>
-                <div className="text-muted-foreground">Dacă nu este trecut un număr de ore, se consideră <b>8 ore</b>.</div>
+                <div className="text-muted-foreground">Cererile din duminică sau sărbătoare legală nu intră aici.</div>
               </div>
             }
           />
         ),
         widthPx: 140,
-        render: (e) => getSummary(e.id).oreSarbatoriLegale,
+        render: (e) => (
+          <SummaryDayBreakdown
+            value={getSummary(e.id).oreSuplimentare}
+            lines={getBreakdown(e.id)?.suplimentare ?? []}
+          />
+        ),
       },
       {
-        id: "c1",
+        id: "ore_sl",
         label: (
           <ColumnInfoLabel
-            label="Ore C1"
+            label="Ore sărbători legale + Duminică"
             tooltip={
               <div className="space-y-2">
-                <div className="font-semibold">C1 (înainte de program)</div>
-                <div className="text-muted-foreground">Se calculează doar în zilele Lu–Vi care nu sunt sărbători legale.</div>
+                <div className="font-semibold">200%</div>
                 <div>
-                  <b>C1</b> = timpul de <b>„Traseu către client”</b> care este <b>înainte de ora de început a programului</b>.
+                  Orele pontate în <b>duminică</b> și în <b>sărbători legale</b>, plus cererile de ore suplimentare aprobate în aceleași zile.
                 </div>
                 <div className="text-muted-foreground">
-                  Dacă nu există traseu cronometrat, se folosește ora de început din pontaj (primul interval) ca reper.
+                  Dacă ziua nu are ore trecute, contribuie cu 0. O cerere deja scrisă în condică nu se adună a doua oară.
                 </div>
               </div>
             }
           />
         ),
-        widthPx: 80,
-        render: (e) => getSummary(e.id).oreC1,
-      },
-      {
-        id: "c2",
-        label: (
-          <ColumnInfoLabel
-            label="Ore C2"
-            tooltip={
-              <div className="space-y-2">
-                <div className="font-semibold">C2 (după program)</div>
-                <div className="text-muted-foreground">Se calculează doar în zilele Lu–Vi care nu sunt sărbători legale.</div>
-                <div>
-                  <b>C2</b> = timpul de <b>„Traseu către casă”</b> care este <b>după ora de final a programului</b>.
-                </div>
-                <div className="text-muted-foreground">
-                  Dacă nu există traseu cronometrat, se folosește ora de final din pontaj (ultimul interval) ca reper.
-                </div>
-              </div>
-            }
+        widthPx: 180,
+        render: (e) => (
+          <SummaryDayBreakdown
+            value={getSummary(e.id).oreSarbatoriLegale}
+            lines={getBreakdown(e.id)?.sarbatoriDuminica ?? []}
           />
         ),
-        widthPx: 80,
-        render: (e) => getSummary(e.id).oreC2,
-      },
-      {
-        id: "c3",
-        label: (
-          <ColumnInfoLabel
-            label="Ore C3"
-            tooltip={
-              <div className="space-y-2">
-                <div className="font-semibold">C3 (primele 2h peste program)</div>
-                <div className="text-muted-foreground">Se calculează doar în zilele Lu–Vi care nu sunt sărbători legale.</div>
-                <div>
-                  Se ia timpul pontat <b>în afara programului</b> (înainte de început + după final).
-                </div>
-                <div>
-                  <b>C3</b> = primele <b>2 ore</b> din acest timp (maxim 2h).
-                </div>
-              </div>
-            }
-          />
-        ),
-        widthPx: 80,
-        render: (e) => getSummary(e.id).oreC3,
-      },
-      {
-        id: "c4",
-        label: (
-          <ColumnInfoLabel
-            label="Ore C4"
-            tooltip={
-              <div className="space-y-2">
-                <div className="font-semibold">C4 (orele 2–4 peste program)</div>
-                <div className="text-muted-foreground">Se calculează doar în zilele Lu–Vi care nu sunt sărbători legale.</div>
-                <div>
-                  Se ia timpul pontat <b>în afara programului</b> (înainte de început + după final).
-                </div>
-                <div>
-                  <b>C4</b> = următoarele <b>2 ore</b> după C3 (maxim 2h).
-                </div>
-              </div>
-            }
-          />
-        ),
-        widthPx: 80,
-        render: (e) => getSummary(e.id).oreC4,
-      },
-      {
-        id: "c5",
-        label: (
-          <ColumnInfoLabel
-            label="Ore C5"
-            tooltip={
-              <div className="space-y-2">
-                <div className="font-semibold">C5 (peste 4h peste program)</div>
-                <div className="text-muted-foreground">Se calculează doar în zilele Lu–Vi care nu sunt sărbători legale.</div>
-                <div>
-                  Se ia timpul pontat <b>în afara programului</b> (înainte de început + după final).
-                </div>
-                <div>
-                  <b>C5</b> = tot ce depășește <b>4 ore</b> peste program (după C3+C4).
-                </div>
-              </div>
-            }
-          />
-        ),
-        widthPx: 80,
-        render: (e) => getSummary(e.id).oreC5,
-      },
-      {
-        id: "c6",
-        label: (
-          <ColumnInfoLabel
-            label="Ore C6"
-            tooltip={
-              <div className="space-y-2">
-                <div className="font-semibold">C6 (ore lucrate sâmbătă)</div>
-                <div>
-                  Pentru zilele de <b>sâmbătă</b>: se adună timpul pontat.
-                </div>
-                <div className="text-muted-foreground">Dacă nu există pontaj detaliat, se folosește numărul de ore trecut în zi.</div>
-              </div>
-            }
-          />
-        ),
-        widthPx: 80,
-        render: (e) => getSummary(e.id).oreC6,
-      },
-      {
-        id: "c7",
-        label: (
-          <ColumnInfoLabel
-            label="Ore C7"
-            tooltip={
-              <div className="space-y-2">
-                <div className="font-semibold">C7 (ore lucrate duminică / sărbătoare legală)</div>
-                <div>
-                  Pentru <b>duminică</b> sau zile marcate ca <b>sărbătoare legală</b>: se adună timpul pontat.
-                </div>
-                <div className="text-muted-foreground">
-                  Dacă nu există pontaj detaliat, se folosește numărul de ore trecut în zi. Sărbătorile vin din butonul „Sărbători legale”.
-                </div>
-              </div>
-            }
-          />
-        ),
-        widthPx: 80,
-        render: (e) => getSummary(e.id).oreC7,
       },
     ],
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [monthKey, timesheets, leaveRequests, holidays, hrDefaults, employees]
+    [timesheetViews]
   )
 
   return (

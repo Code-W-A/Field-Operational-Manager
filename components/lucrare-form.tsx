@@ -1,6 +1,6 @@
 "use client"
 import { revisionReinterventionEquipment } from "@/lib/work-documents/reintervention-equipment"
-import { isInstallationV1 } from "@/types/installation"
+import { installationCommentMaxLength, isInstallationV1 } from "@/types/installation"
 
 import type React from "react"
 import { freshReinterventionContact, resolveTicketLocation } from "@/firebase-functions/src/client-ticket-sync"
@@ -171,6 +171,7 @@ interface LucrareFormProps {
     contractType?: string // Adăugăm tipul contractului
     defectReclamat?: string
     defectReclamatHistory?: string[]
+    installationComment?: string
     persoaneContact?: PersoanaContact[]
     echipamentId?: string
     echipamentCod?: string
@@ -193,7 +194,7 @@ interface LucrareFormProps {
   handleCustomChange?: (field: string, value: any) => void
   fieldErrors?: string[]
   setFieldErrors?: (errors: string[]) => void
-  onSubmit?: (data: Partial<Lucrare>) => Promise<void>
+  onSubmit?: (data: Partial<Lucrare> & { installationComment?: string }) => Promise<void>
   onCancel?: () => void
   initialData?: Lucrare | null
   onActiveWorkChange?: (count: number, equipmentName?: string, activeWorks?: ActiveWorkSummary[]) => void
@@ -1966,7 +1967,10 @@ export const LucrareForm = forwardRef<LucrareFormRef, LucrareFormProps>(
           echipamentCod: formData.echipamentCod,
         }
 
-        await onSubmit(updatedData)
+        await onSubmit({
+          ...updatedData,
+          ...(!isEdit && formData.tipLucrare === "Instalare" ? { installationComment: formData.installationComment } : {}),
+        })
       } finally {
         setIsSubmitting(false)
       }
@@ -2674,7 +2678,7 @@ export const LucrareForm = forwardRef<LucrareFormRef, LucrareFormProps>(
           {/* Revizie: listă echipamente multi-select pentru locația aleasă */}
           {isMultiEquipment && (
             <div className="space-y-2">
-              <label className="text-sm font-medium">Echipamente pentru {formData.tipLucraree === "Instalare" ? "instalare" : "revizie"}</label>
+              <label className="text-sm font-medium">Echipamente pentru {formData.tipLucrare === "Instalare" ? "instalare" : "revizie"}</label>
               {!formData.locatie ? (
                 <p className="text-xs text-muted-foreground">
                   Selectați mai întâi o locație pentru a afișa echipamentele disponibile.
@@ -2978,6 +2982,19 @@ export const LucrareForm = forwardRef<LucrareFormRef, LucrareFormProps>(
           </div>
 
           {/* 8. Defect reclamat (nu este necesar la Revizie) */}
+          {!isEdit && formData.tipLucrare === "Instalare" && (
+            <div className="space-y-2">
+              <label htmlFor="installationComment" className="text-sm font-medium">Cerințe de instalare / Comentarii</label>
+              <Textarea
+                id="installationComment"
+                placeholder="Instrucțiuni pentru următoarea fișă a tehnicienilor"
+                value={formData.installationComment || ""}
+                onChange={handleInputChange}
+                maxLength={installationCommentMaxLength}
+                className="min-h-[80px] resize-y"
+              />
+            </div>
+          )}
           {!isMultiEquipment && (
           <div className="space-y-2">
             {/* Istoric defecte reclamat (read-only) */}

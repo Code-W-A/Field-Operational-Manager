@@ -51,6 +51,7 @@ import {
   InstallationCompletionForm,
 } from "./installation/forms";
 import { InstallationTeam } from "./installation/team";
+import { InstallationComments } from "./installation/comments";
 import { sheetParticipants } from "@/lib/installations/team";
 import { pageUrl, StatusBadge, dateLabel, pdf } from "./installation/shared";
 
@@ -442,6 +443,16 @@ export function InstallationWorkspace({
                 </>
               )}
               {technician && <InstallationTeam sheet={selected} compact />}
+              {!inactive && !!selected.installationComments?.length && (
+                <Card>
+                  <CardHeader><CardTitle className="text-base">Cerințe de instalare / Comentarii</CardTitle></CardHeader>
+                  <CardContent className="space-y-2">
+                    {selected.installationComments.map((comment) => (
+                      <p key={comment.id} className="whitespace-pre-wrap break-words text-sm">{comment.text}</p>
+                    ))}
+                  </CardContent>
+                </Card>
+              )}
               {data.canStart &&
                 selected.state === "draft" &&
                 !sheetParticipants(selected).some(
@@ -492,6 +503,13 @@ export function InstallationWorkspace({
                 <InstallationSummary data={data} hideStats={technician} />
               )}
               {!ticketDetails && <InstallationContext data={data} />}
+              {!ticketDetails && manager && !equipmentId && (
+                <Card>
+                  <CardContent className="pt-6">
+                    <InstallationComments key={workId} workId={workId} canAppend={!inactive} />
+                  </CardContent>
+                </Card>
+              )}
               <Tabs value={tab} onValueChange={chooseTab} className="space-y-5">
                 <TabsList className="grid h-auto w-full grid-cols-3 p-1 sm:w-fit">
                   <TabsTrigger value="equipment" className="px-2 py-2 sm:px-6">

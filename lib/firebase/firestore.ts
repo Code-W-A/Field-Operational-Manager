@@ -801,10 +801,10 @@ export const getLucrareById = async (id: string, options?: { serverOnly?: boolea
 }
 
 // Add a new work order
-export const addLucrare = async (lucrare: Lucrare) => {
+export const addLucrare = async ({ installationComment, ...lucrare }: Lucrare & { installationComment?: string }) => {
   if (lucrare.tipLucrare === "Instalare") {
     const { createInstallationTicket } = await import("@/lib/installations/create-client")
-    return await createInstallationTicket(lucrare)
+    return await createInstallationTicket(lucrare, installationComment)
   }
   if (lucrare.tipLucrare === "Re-Intervenție") {
     // Read from the server at the last creation boundary, for every entry point.

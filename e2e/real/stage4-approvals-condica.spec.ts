@@ -104,19 +104,10 @@ test.describe("Etapa 4 - admin aprobari si condica", () => {
     const fixture = await ensureAttendanceFixtureFromAdminPage(page)
     await openCondicaForFixture(page, { employeeId: fixture.employeeId, monthKey: localMonthKey() })
     await expect(page.locator("body")).toContainText(safeFixturePattern(fixture.employeeName), { timeout: 30_000 })
-    await expect(page.locator("body")).toContainText(/Bancă|Banca|Ore C1|Ore C2|Ore C3|Ore C4|Ore C5|Ore C6|Ore C7/i)
+    await expect(page.locator("body")).toContainText(/Bancă|Banca|Ore suplimentare|Ore sărbători legale \+ Duminică|Ore Învoire/i)
 
     const expected = getAttendanceExpectedValues()
-    const expectedValues = [
-      expected.expectedBank,
-      expected.expectedC1,
-      expected.expectedC2,
-      expected.expectedC3,
-      expected.expectedC4,
-      expected.expectedC5,
-      expected.expectedC6,
-      expected.expectedC7,
-    ].filter((value): value is string => Boolean(value))
+    const expectedValues = [expected.expectedBank].filter((value): value is string => Boolean(value))
 
     for (const expected of expectedValues) {
       await expect(page.locator("body")).toContainText(safeFixturePattern(expected))

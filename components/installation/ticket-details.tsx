@@ -11,6 +11,7 @@ import {
   TicketClientReadStatus,
 } from "@/components/ticket-client-information";
 import { TicketContactDetails } from "@/components/ticket-contact-details";
+import { InstallationComments } from "./comments";
 import type { Lucrare } from "@/lib/firebase/firestore";
 import type { resolveTicketLiveDisplay } from "@/lib/work-documents/ticket-live-display";
 import { getTicketEmitent } from "@/lib/utils/ticket-emitent";
@@ -35,6 +36,8 @@ export function InstallationTicketDetails({
   commercialControls?: ReactNode;
 }) {
   const manager = role === "admin" || role === "dispecer";
+  const canAppend = !work.anulat && !work.archivedAt && !work.installation?.closedReason &&
+    !["Arhivată", "Finalizat", "Anulat"].includes(work.statusLucrare);
   const offer =
     work.offerResponse?.status === "accept"
       ? "Da (acceptată)"
@@ -118,13 +121,15 @@ export function InstallationTicketDetails({
             </p>
           )}
           <Separator />
-          <div>
+          {manager && work.id ? (
+            <InstallationComments key={work.id} workId={work.id} canAppend={canAppend} legacy={work.defectReclamat} />
+          ) : <div>
             <h3 className="mb-2 text-sm font-semibold">Cerințe de instalare</h3>
             <p className="whitespace-pre-wrap break-words text-sm">
               {work.defectReclamat ||
                 "Nu au fost specificate cerințe de instalare."}
             </p>
-          </div>
+          </div>}
           {role !== "client" &&
             (work.descriere || work.notaInternaTehnician) && (
               <div className="rounded-lg bg-muted/40 p-3 text-sm">

@@ -7,9 +7,10 @@ import { attendanceTimeOnLocalDay, getAttendanceLocalDayBounds } from "@/lib/att
 export const AUTO_CHECKOUT_ENABLED = false
 
 /**
- * Plasă de siguranță: depontarea automată la sfârșitul zilei (23:59).
+ * Plasă de siguranță: depontarea automată la ora 23:00, pentru ziua în curs.
  * Este sigură (nu închide pe nimeni în timpul programului) și previne
  * sesiunile uitate deschise care se acumulează zile la rând.
+ * Ora scrisă pe sesiune este finalul de program, nu 23:00.
  */
 export const AUTO_EOD_STOP_ENABLED = true
 
@@ -80,6 +81,27 @@ export function forgottenSessionEndMs(
   const programEnd = timeOnSameDayMs(sessionStartMs, programLucruEnd ?? DEFAULT_PROGRAM_END, { h: 16, m: 30 })
   if (programEnd > sessionStartMs) return programEnd
   return endOfLocalDayMs(sessionStartMs)
+}
+
+/** Doar sesiunile încă deschise intră la depontarea automată. */
+export function autoStopAppliesToSession(status: string | undefined): boolean {
+  return String(status || "") === "active"
+}
+
+/**
+ * Ora scrisă la Stop.
+ * Depontarea de la 23:00 (`forceEndOfDay`) trece ora de final a programului,
+ * chiar dacă cronul rulează în aceeași zi. Stopul manual sau cel din timpul zilei
+ * rămâne pe ora cerută, cât timp este în ziua sesiunii.
+ */
+export function billedAutoStopMs(params: {
+  sessionStartMs: number
+  requestedEndMs: number
+  programLucruEnd: string | undefined
+  forceEndOfDay: boolean
+}): number {
+  if (params.forceEndOfDay) return forgottenSessionEndMs(params.sessionStartMs, params.programLucruEnd)
+  return clampSessionEndMs(params.sessionStartMs, params.requestedEndMs, params.programLucruEnd)
 }
 
 /**

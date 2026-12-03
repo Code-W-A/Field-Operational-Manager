@@ -12,9 +12,11 @@ interface TimeSelectorProps {
   label: string
   id: string
   hasError?: boolean
+  /** Pasul minutelor. 5 pentru pontaj, 30 pentru ore suplimentare. */
+  minuteStep?: 5 | 30
 }
 
-export function TimeSelector({ value, onChange, label, id, hasError = false }: TimeSelectorProps) {
+export function TimeSelector({ value, onChange, label, id, hasError = false, minuteStep = 5 }: TimeSelectorProps) {
   // State to control the popover
   const [open, setOpen] = useState(false)
   const [useNativeMobileTime, setUseNativeMobileTime] = useState(false)
@@ -22,11 +24,10 @@ export function TimeSelector({ value, onChange, label, id, hasError = false }: T
   // Generate hours (00-23)
   const hours = Array.from({ length: 24 }, (_, i) => i.toString().padStart(2, "0"))
 
-  // Generate minutes (00, 05, 10, ..., 55)
-  const minutes = Array.from({ length: 12 }, (_, i) => (i * 5).toString().padStart(2, "0"))
-
   // Split the current value into hours and minutes
   const [hour, minute] = value.split(":")
+  const minutes = Array.from({ length: 60 / minuteStep }, (_, i) => (i * minuteStep).toString().padStart(2, "0"))
+  const selectedMinute = minutes.includes(minute) ? minute : "00"
   const nativeValue = /^\d{2}:\d{2}$/.test(value) ? value : "00:00"
 
   // References to the selected hour and minute elements
@@ -97,8 +98,8 @@ export function TimeSelector({ value, onChange, label, id, hasError = false }: T
           type="time"
           value={nativeValue}
           min="00:00"
-          max="23:55"
-          step={300}
+          max={minuteStep === 30 ? "23:30" : "23:55"}
+          step={minuteStep * 60}
           onChange={(e) => onChange(e.target.value || "00:00")}
           aria-label={label}
           className={cn("w-full pl-10", hasError && "border-red-500 focus-visible:ring-red-500")}
@@ -153,7 +154,7 @@ export function TimeSelector({ value, onChange, label, id, hasError = false }: T
                       "cursor-pointer px-3 py-1.5 rounded-md hover:bg-gray-100 transition-colors",
                       h === hour && "bg-primary text-primary-foreground font-medium",
                     )}
-                    onClick={() => handleTimeSelection(h, minute || "00")}
+                    onClick={() => handleTimeSelection(h, selectedMinute)}
                   >
                     {h}
                   </div>
@@ -166,10 +167,10 @@ export function TimeSelector({ value, onChange, label, id, hasError = false }: T
                 {minutes.map((m) => (
                   <div
                     key={m}
-                    ref={m === minute ? selectedMinuteRef : null}
+                    ref={m === selectedMinute ? selectedMinuteRef : null}
                     className={cn(
                       "cursor-pointer px-3 py-1.5 rounded-md hover:bg-gray-100 transition-colors",
-                      m === minute && "bg-primary text-primary-foreground font-medium",
+                      m === selectedMinute && "bg-primary text-primary-foreground font-medium",
                     )}
                     onClick={() => handleTimeSelection(hour || "00", m)}
                   >

@@ -23,6 +23,10 @@ function overtimeRequest(overtimeHours: number): HrRequest {
 test("hrRequestDateLabel — ADD_OVERTIME include durata în listă", () => {
   assert.match(hrRequestDateLabel(overtimeRequest(0.5)), /2026.*30 min/)
   assert.match(hrRequestDateLabel(overtimeRequest(1.5)), /2026.*1,5 h/)
+  const withInterval = overtimeRequest(1.5)
+  withInterval.payload = { kind: "ADD_OVERTIME", date: "2026-06-18", overtimeHours: 1.5, startTime: "09:00", endTime: "10:30" }
+  assert.match(hrRequestDateLabel(withInterval), /09:00–10:30/)
+  assert.doesNotMatch(hrRequestDateLabel(withInterval), /1,5 h/)
 })
 
 test("numărul de delegație este seria automată, nu prefixul id-ului", () => {

@@ -18,6 +18,40 @@ test("requires routing and a CM document before persistence", () => {
   assert.match(String(validateHrRequestPayload("CM", { kind: "CM", startDate: "2026-07-08", endDate: "2026-07-08" })), /document/i)
 })
 
+test("ADD_OVERTIME vechi rămâne valid fără interval, iar intervalul nou e din 30 în 30", () => {
+  assert.equal(validateHrRequestPayload("ADD_OVERTIME", { kind: "ADD_OVERTIME", date: "2026-06-18", overtimeHours: 1.5 }), null)
+  assert.equal(
+    validateHrRequestPayload("ADD_OVERTIME", {
+      kind: "ADD_OVERTIME",
+      date: "2026-06-18",
+      startTime: "09:00",
+      endTime: "10:30",
+      overtimeHours: 1.5,
+    }),
+    null,
+  )
+  assert.match(
+    String(validateHrRequestPayload("ADD_OVERTIME", {
+      kind: "ADD_OVERTIME",
+      date: "2026-06-18",
+      startTime: "09:10",
+      endTime: "10:00",
+      overtimeHours: 0.5,
+    })),
+    /30/,
+  )
+  assert.match(
+    String(validateHrRequestPayload("ADD_OVERTIME", {
+      kind: "ADD_OVERTIME",
+      date: "2026-06-18",
+      startTime: "09:00",
+      endTime: "10:30",
+      overtimeHours: 2,
+    })),
+    /interval/i,
+  )
+})
+
 test("accepts only non-empty PDF or image CM documents", () => {
   assert.equal(validateMedicalDocumentFile({ name: "aviz medical.pdf", type: "application/pdf", size: 1 }), null)
   assert.equal(validateMedicalDocumentFile({ name: "aviz.png", type: "image/png", size: 1 }), null)

@@ -16,6 +16,12 @@ export async function GET(request: NextRequest, context: Context) {
       request,
     );
     const { id } = await context.params;
+    if (request.nextUrl.searchParams.has("comments")) {
+      const cursor = request.nextUrl.searchParams.get("commentCursor");
+      return NextResponse.json(await service.comments(actor, id, cursor === null ? undefined : Number(cursor)), {
+        headers: { "Cache-Control": "private, no-store" },
+      });
+    }
     return NextResponse.json(
       await service.list(
         actor,
@@ -49,6 +55,8 @@ export async function POST(request: NextRequest, context: Context) {
         return NextResponse.json(await service.delete(actor, id));
       case "edit":
         return NextResponse.json(await service.edit(actor, id, body.work));
+      case "add_comment":
+        return NextResponse.json(await service.addComment(actor, id, body));
       case "start":
         return NextResponse.json(await service.start(actor, id, body));
       case "save":

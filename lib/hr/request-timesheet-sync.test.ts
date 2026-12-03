@@ -38,6 +38,40 @@ test("ADD_OVERTIME — 30 min (0.5h) adaugă interval de 30 minute", () => {
   })
 })
 
+test("ADD_OVERTIME — cerere nouă scrie intervalul cerut, nu de la sfârșitul programului", () => {
+  const next = buildTimesheetCellForHrRequest({
+    requestId: "req-overtime-interval",
+    kind: "ADD_OVERTIME",
+    payload: { date: "2026-05-18", overtimeHours: 1.5, startTime: "09:00", endTime: "10:30" },
+    existing: { code: "WORK", entries: [{ start: "08:00", end: "16:30", project: "Pontaj" }] },
+    programEnd: "16:30",
+  })
+
+  assert.ok(next)
+  assert.equal(next.entries?.length, 2)
+  assert.deepEqual(next.entries?.[0], { start: "08:00", end: "16:30", project: "Pontaj" })
+  assert.deepEqual(next.entries?.find((e: any) => e.sourceRequestId === "req-overtime-interval"), {
+    start: "09:00",
+    end: "10:30",
+    project: "Ore suplimentare",
+    methodStart: "Aprobat cerere",
+    methodEnd: "Aprobat cerere",
+    sourceRequestId: "req-overtime-interval",
+    sourceRequestKind: "ADD_OVERTIME",
+  })
+
+  const alone = buildTimesheetCellForHrRequest({
+    requestId: "req-overtime-interval",
+    kind: "ADD_OVERTIME",
+    payload: { date: "2026-05-18", overtimeHours: 1.5, startTime: "09:00", endTime: "10:30" },
+    existing: { code: "EMPTY" },
+    programEnd: "16:30",
+  })
+  assert.equal(alone?.hours, 1.5)
+  assert.equal(alone?.entries?.[0]?.start, "09:00")
+  assert.equal(alone?.entries?.[0]?.end, "10:30")
+})
+
 test("ADD_OVERTIME — corectează cereri vechi cu 30 introdus ca ore (minute)", () => {
   const next = buildTimesheetCellForHrRequest({
     requestId: "req-overtime-legacy-30",
