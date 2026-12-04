@@ -55,7 +55,7 @@ const result = await build({
         try {
           const old = (await getDocFromServer(doc(db, 'lucrari', 'browser-archive'))).data();
           setForm({ ...await prepareReinterventionContact(old), tipLucrare: 'Re-Intervenție', tehnicieni: [],
-            echipament: old.echipament, echipamentId: old.echipamentId, descriere: '', defectReclamatHistory: old.defectReclamatHistory,
+            echipament: old.echipament, echipamentId: old.echipamentId, descriere: '', defectReclamatHistory: old.defectReclamatHistory, nrLucrare: '#BROWSER',
             lucrareOriginala: 'browser-archive', statusLucrare: 'Listată', statusFacturare: 'Nefacturat' });
         } catch (e) { setMessage(e.message); }
       };
@@ -66,7 +66,7 @@ const result = await build({
           setMessage('Creat: ' + window.saved.id);
         } catch (e) { setMessage(e.message); }
       };
-      window.api = { disableNetwork: () => disableNetwork(db), enableNetwork: () => enableNetwork(db), form: () => form };
+      window.api = { disableNetwork: () => disableNetwork(db), enableNetwork: () => enableNetwork(db), form: () => form, client: () => client };
       return <main><h1>Verificare sincronizare contacte</h1>{work && <div style={{ display: 'flex', gap: 40 }}><TicketContactDetails work={work} client={client} /></div>}
         <button onClick={open}>Creează reintervenție</button>
         {form && <><LucrareForm isReintervention={true} formData={form} initialData={form}
@@ -125,6 +125,7 @@ else {
     current.locatii[0].persoaneContact[0].email = 'changed-after-open@marf.ro'
     current.locatii[0].persoaneContact[0].telefon = '400'
     await db.doc('clienti/browser-client').set(current)
+    await page.waitForFunction(() => window.api.client()?.locatii[0].persoaneContact[0]?.telefon === '400')
     await page.getByRole('button', { name: 'Salvează reintervenția', exact: true }).click()
     await page.getByRole('status').filter({ hasText: 'Creat:' }).waitFor()
     const saved = await page.evaluate(() => window.saved)
@@ -139,6 +140,7 @@ else {
     await page.waitForFunction(() => window.api.form()?.telefon === '400')
     await page.getByLabel('Telefon contact tichet', { exact: true }).fill('0777000000')
     current.locatii[0].persoaneContact[0].telefon = '500'; await db.doc('clienti/browser-client').set(current)
+    await page.waitForFunction(() => window.api.client()?.locatii[0].persoaneContact[0]?.telefon === '500')
     await page.getByRole('button', { name: 'Salvează reintervenția', exact: true }).click()
     await page.getByRole('status').filter({ hasText: 'Creat:' }).waitFor()
     assert.equal(await page.evaluate(() => window.saved.telefon), '0777000000')
@@ -152,21 +154,63 @@ else {
     await page.evaluate(() => window.api.enableNetwork())
     current.locatii[0].persoaneContact = []
     await db.doc('clienti/browser-client').set(current)
+    await page.waitForFunction(() => window.api.client()?.locatii[0].persoaneContact.length === 0)
     await page.getByRole('button', { name: 'Salvează reintervenția', exact: true }).click()
     await page.getByRole('status').filter({ hasText: 'Selectați contactul actual' }).waitFor()
     assert.equal((await db.collection('lucrari').get()).size, count)
     assert.deepEqual(emailRequests, [])
     console.log('PASS offline/deleted contact blocks creation; no API/email request')
 
-    current.locatii[0].persoaneContact = [{ ...contact, telefon: '500', email: 'first@marf.ro' }, { ...contact, id: 'p2', telefon: '600', email: 'second@marf.ro' }]
+    await page.setViewportSize({ width: 390, height: 844 })
+    current.locatii[0].persoaneContact = [contact]
+    current.persoaneContact = [{ ...contact, id: 'general' }]
     await db.doc('clienti/browser-client').set(current)
-    const ambiguous = { ...archive }; delete ambiguous.contactId
-    await db.doc('lucrari/browser-archive').set(ambiguous)
+    await page.waitForFunction(() => window.api.client()?.persoaneContact?.[0]?.id === 'general')
+    const { contactId: _, ...legacy } = archive
+    await db.doc('lucrari/browser-archive').set({ ...legacy, persoaneContact: [contact] })
     await page.getByRole('button', { name: 'Creează reintervenție', exact: true }).click()
-    await page.getByRole('alert').filter({ hasText: 'Selectați locația și contactul' }).waitFor()
+    await page.locator('#ticket-contact').filter({ hasText: 'Admin' }).waitFor()
+    assert.match(await page.locator('#locatie').innerText(), /Avangarde/)
+    const equipment = page.locator('label[for="echipament"]').locator('..').getByRole('combobox')
+    assert.match(await equipment.innerText(), /Bariera/)
+    assert.equal(await page.getByLabel('Telefon contact tichet', { exact: true }).inputValue(), '200')
+    assert.equal(await page.getByLabel('Email contact tichet', { exact: true }).inputValue(), contact.email)
     await page.getByRole('button', { name: 'Salvează reintervenția', exact: true }).click()
-    await page.getByRole('status').filter({ hasText: 'Selectați explicit' }).waitFor()
-    assert.equal((await db.collection('lucrari').get()).size, count)
+    await page.getByRole('status').filter({ hasText: 'Creat:' }).waitFor()
+    const recovered = await page.evaluate(() => window.saved)
+    const persisted = (await db.doc(`lucrari/${recovered.id}`).get()).data()
+    assert.equal(persisted.contactId, 'p')
+    assert.equal(persisted.locationId, 'l')
+    assert.equal(persisted.echipamentId, 'e')
+    console.log('PASS mobile: legacy duplicated contact and original location/equipment prefill and persist')
+
+    await db.doc('lucrari/browser-archive').set(legacy)
+    await page.getByRole('button', { name: 'Creează reintervenție', exact: true }).click()
+    const contactAlert = page.getByRole('alert').filter({ hasText: 'Selectați contactul actual' })
+    await contactAlert.waitFor()
+    assert.match(await page.locator('#locatie').innerText(), /Avangarde/)
+    assert.match(await equipment.innerText(), /Bariera/)
+    const countBeforeSelection = (await db.collection('lucrari').get()).size
+    await page.getByRole('button', { name: 'Salvează reintervenția', exact: true }).click()
+    await page.getByRole('status').filter({ hasText: 'Selectați explicit contactul' }).waitFor()
+    assert.equal((await db.collection('lucrari').get()).size, countBeforeSelection)
+    await page.locator('#ticket-contact').click()
+    await page.getByRole('option', { name: /Admin.*200/ }).click()
+    await contactAlert.waitFor({ state: 'hidden' })
+    await page.getByRole('button', { name: 'Salvează reintervenția', exact: true }).click()
+    await page.getByRole('status').filter({ hasText: 'Creat:' }).waitFor()
+    assert.equal(await page.evaluate(() => window.saved.contactId), 'p')
+
+    current.persoaneContact = []
+    current.locatii[0].persoaneContact = [{ ...contact, id: 'p2', telefon: '600', email: 'second@marf.ro' }]
+    await db.doc('clienti/browser-client').set(current)
+    await page.waitForFunction(() => window.api.client()?.locatii[0].persoaneContact[0]?.id === 'p2')
+    await db.doc('lucrari/browser-archive').set({ ...legacy, locationId: 'deleted' })
+    await page.getByRole('button', { name: 'Creează reintervenție', exact: true }).click()
+    await page.getByRole('alert').filter({ hasText: 'Selectați locația actuală' }).waitFor()
+    assert.match(await page.locator('#locatie').innerText(), /Selectați locația/)
+    await page.getByRole('button', { name: 'Salvează reintervenția', exact: true }).click()
+    await page.getByRole('status').filter({ hasText: 'Selectați explicit locația' }).waitFor()
     await page.locator('#locatie').click()
     await page.getByRole('option', { name: 'Avangarde', exact: true }).click()
     await page.locator('#ticket-contact').click()
@@ -175,7 +219,7 @@ else {
     await page.getByRole('status').filter({ hasText: 'Creat:' }).waitFor()
     assert.equal(await page.evaluate(() => window.saved.contactId), 'p2')
     assert.equal(await page.evaluate(() => window.saved.persoanaContactEmail), 'second@marf.ro')
-    console.log('PASS ambiguous legacy association requires explicit location/contact; duplicate names selected by ID')
+    console.log('PASS ambiguous contact preserves location; invalid location can be selected explicitly')
 
     await db.doc('lucrari/browser-active').update({ telefon: '0777000000', persoanaContactEmail: '', 'clientInfo.locationAddress': 'Adresă manuală' })
     await page.waitForFunction(() => document.querySelector('a[href="tel:0777000000"]'))

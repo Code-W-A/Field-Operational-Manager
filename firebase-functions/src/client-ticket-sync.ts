@@ -41,19 +41,40 @@ export function ticketContactOptions(client: SyncRecord, location: SyncRecord): 
   return [...local, ...rows(client.persoaneContact).filter(c => !c.id || !local.some(p => p.id === c.id))]
 }
 
+function legacyContactMatcher(work: SyncRecord) {
+  const name = text(work.persoanaContact)
+  const phone = text(work.telefon)
+  const email = text(work.persoanaContactEmail)
+  return (contact: SyncRecord) => Boolean(name || phone || email) && (!name || text(contact.nume) === name)
+    && (!phone || text(contact.telefon) === phone) && (!email || text(contact.email) === email)
+}
+
+/** Recover a legacy primary ID only when the original ticket's contact list distinguishes the live matches. */
+export function recoverLegacyReinterventionContactId(client: SyncRecord, location: SyncRecord, work: SyncRecord): string | undefined {
+  if (text(work.contactId)) return
+
+  const matchesTicket = legacyContactMatcher(work)
+  const candidates = ticketContactOptions(client, location).filter(matchesTicket)
+  if (candidates.length < 2) return
+
+  const savedContacts = rows(work.persoaneContact).filter(matchesTicket)
+  const confirmed = unique(candidates, candidate => {
+    const id = text(candidate.id)
+    return Boolean(id) && savedContacts.some(saved => text(saved.id) === id
+      && text(saved.nume) === text(candidate.nume)
+      && text(saved.telefon) === text(candidate.telefon)
+      && text(saved.email) === text(candidate.email))
+  })
+  return confirmed ? text(confirmed.id) : undefined
+}
+
 export function resolveTicketContact(client: SyncRecord, work: SyncRecord) {
   const location = resolveTicketLocation(client, work)
   const contactId = text(work.contactId)
   const candidates = ticketContactOptions(client, location)
   const contact = contactId
     ? unique(candidates, c => text(c.id) === contactId)
-    : unique(candidates, c => {
-      const name = text(work.persoanaContact)
-      const phone = text(work.telefon)
-      const email = text(work.persoanaContactEmail)
-      return Boolean(name || phone || email) && (!name || text(c.nume) === name)
-        && (!phone || text(c.telefon) === phone) && (!email || text(c.email) === email)
-    })
+    : unique(candidates, legacyContactMatcher(work))
   if (!contact) throw new ContactAssociationError("Contactul lipsește sau este ambiguu. Selectați contactul actual.")
   return { location, contact }
 }

@@ -1460,8 +1460,9 @@ export const LucrareForm = forwardRef<LucrareFormRef, LucrareFormProps>(
           const locId = (locatie as any)?.id
           handleCustomChange("locationId", locId ? String(locId) : "")
           handleCustomChange("equipmentIds", [])
+          if (formData.contactSelectionRequired) handleCustomChange("contactSelectionMessage", "")
+        }
       }
-    }
     }
 
     const handleContactSelect = (contactId: string) => {
@@ -1477,6 +1478,7 @@ export const LucrareForm = forwardRef<LucrareFormRef, LucrareFormProps>(
             conflicts: (formData.contactSync?.conflicts || []).filter(field => !fields.includes(field)) })
         } else {
           for (const [field, value] of Object.entries(selected)) handleCustomChange(field, value)
+          if (formData.contactSelectionRequired) handleCustomChange("contactSelectionMessage", "")
         }
       } catch (error) {
         toast({ title: "Selectarea contactului", description: error instanceof Error ? error.message : "Contact indisponibil", variant: "destructive" })
@@ -2629,9 +2631,13 @@ export const LucrareForm = forwardRef<LucrareFormRef, LucrareFormProps>(
 
           {/* Setări dinamice (legate la dialogul Lucrare Nouă) */}
           <div className="space-y-2">
-            {formData.contactSelectionRequired && <p role="alert" className="text-sm text-amber-700">{formData.contactSelectionMessage} Selectați locația și contactul înainte de salvare.</p>}
+            {formData.contactSelectionRequired && (formData.contactSelectionMessage || !formData.contactId) && (
+              <p role="alert" className="text-sm text-amber-700">
+                {formData.contactSelectionMessage || (formData.locationId ? "Selectați contactul actual." : "Selectați locația și contactul actual.")}
+              </p>
+            )}
             <label htmlFor="ticket-contact" className="text-sm font-medium">Contact pentru tichet</label>
-            <Select value={formData.contactId || ""} onValueChange={handleContactSelect}>
+            <Select value={formData.contactId || ""} onValueChange={handleContactSelect} disabled={formData.contactSelectionRequired && !formData.locationId}>
               <SelectTrigger id="ticket-contact"><SelectValue placeholder="Selectați contactul" /></SelectTrigger>
               <SelectContent>
                 {ticketContactSelectOptions(selectedClient || {}, selectedLocatie || {}, formData.contactId).map(contact => (

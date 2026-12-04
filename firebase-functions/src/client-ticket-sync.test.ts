@@ -1,6 +1,6 @@
 import test from "node:test"
 import assert from "node:assert/strict"
-import { freshReinterventionContact, planClientTicketSync, resolveTicketContact, ticketContactDisplay, ticketClientIdentityDisplay, type SyncRecord } from "./client-ticket-sync"
+import { freshReinterventionContact, planClientTicketSync, recoverLegacyReinterventionContactId, resolveTicketContact, ticketContactDisplay, ticketClientIdentityDisplay, type SyncRecord } from "./client-ticket-sync"
 import { reportTicketContact, planSelectedContactCorrections } from "./client-contact-reconciliation"
 
 const client = (): SyncRecord => ({ id: "c", nume: "MARF", adresa: "HQ", email: "office@marf.ro", telefon: "100",
@@ -115,6 +115,24 @@ test("reintervenția folosește sursa actuală fără a modifica arhiva", () => 
   c.locatii[0].persoaneContact[0].telefon = "300"
   const fresh = freshReinterventionContact(c, archived)
   assert.equal(fresh.telefon, "300"); assert.equal(fresh.contactId, "p"); assert.deepEqual(archived, saved)
+})
+
+test("reintervenția legacy distinge contactele identice prin ID-ul confirmat de lista tichetului", () => {
+  const c = client(), w = work()
+  const location = c.locatii[0]
+  const primary = location.persoaneContact[0]
+  const duplicate = { ...primary, id: "p2" }
+  delete w.contactId
+  assert.equal(recoverLegacyReinterventionContactId(c, location, w), undefined)
+  assert.equal(freshReinterventionContact(c, w).contactId, "p")
+  c.persoaneContact = [duplicate]
+  assert.equal(recoverLegacyReinterventionContactId(c, location, w), "p")
+  assert.throws(() => resolveTicketContact(c, w), /ambiguu/)
+  assert.equal(recoverLegacyReinterventionContactId(c, location, { ...w, persoaneContact: [duplicate] }), "p2")
+  for (const persoaneContact of [[], [primary, duplicate], [{ ...primary, id: "deleted" }]]) {
+    assert.equal(recoverLegacyReinterventionContactId(c, location, { ...w, persoaneContact }), undefined)
+  }
+  assert.equal(recoverLegacyReinterventionContactId(c, location, { ...w, contactId: "deleted" }), undefined)
 })
 
 test("contactul general este asociat unic; nu alegem primul dintre contacte identice", () => {
