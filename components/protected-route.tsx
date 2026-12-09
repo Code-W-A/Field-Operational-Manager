@@ -8,6 +8,7 @@ import { useAuth } from "@/contexts/AuthContext"
 import { reportToSentry } from "@/lib/sentry/report-error"
 import type { UserRole } from "@/lib/firebase/auth"
 import { signOut as firebaseSignOut } from "@/lib/firebase/auth"
+import { MobileAppGate } from "@/components/mobile-app-gate"
 
 interface ProtectedRouteProps {
   children: React.ReactNode
@@ -30,6 +31,9 @@ export function ProtectedRoute({ children, allowedRoles }: ProtectedRouteProps) 
   const shouldRedirectTechnicianToLucrari = !!user && isTechnician && pathname === "/dashboard"
   const shouldRedirectKioskToKiosk = !!user && isKiosk && pathname !== "/kiosk" && !pathname?.startsWith("/kiosk/")
   const shouldBlockUntilRoleKnown = !!user && !loading && !userData
+  // Technicians work only in the FOM mobile app. Set NEXT_PUBLIC_TECHNICIAN_WEB_ACCESS=1 to reopen the web.
+  const technicianWebBlocked =
+    !!user && isTechnician && !!isDashboard && process.env.NEXT_PUBLIC_TECHNICIAN_WEB_ACCESS !== "1"
 
   useEffect(() => {
     if (!loading) {
@@ -93,6 +97,8 @@ export function ProtectedRoute({ children, allowedRoles }: ProtectedRouteProps) 
       </div>
     )
   }
+
+  if (technicianWebBlocked) return <MobileAppGate />
 
   // Prevent UI flashes before role-based redirects.
   if (shouldBlockUntilRoleKnown || shouldRedirectClientToPortal || shouldRedirectTechnicianToLucrari || shouldRedirectKioskToKiosk) {
