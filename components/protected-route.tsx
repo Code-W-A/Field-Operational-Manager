@@ -9,6 +9,7 @@ import { reportToSentry } from "@/lib/sentry/report-error"
 import type { UserRole } from "@/lib/firebase/auth"
 import { signOut as firebaseSignOut } from "@/lib/firebase/auth"
 import { MobileAppGate } from "@/components/mobile-app-gate"
+import { TECHNICIAN_WEB_ACCESS } from "@/lib/config/technician-web-access"
 
 interface ProtectedRouteProps {
   children: React.ReactNode
@@ -31,9 +32,9 @@ export function ProtectedRoute({ children, allowedRoles }: ProtectedRouteProps) 
   const shouldRedirectTechnicianToLucrari = !!user && isTechnician && pathname === "/dashboard"
   const shouldRedirectKioskToKiosk = !!user && isKiosk && pathname !== "/kiosk" && !pathname?.startsWith("/kiosk/")
   const shouldBlockUntilRoleKnown = !!user && !loading && !userData
-  // Technicians work only in the FOM mobile app. Set NEXT_PUBLIC_TECHNICIAN_WEB_ACCESS=1 to reopen the web.
+  // Web access for technicians is switched in lib/config/technician-web-access.ts.
   const technicianWebBlocked =
-    !!user && isTechnician && !!isDashboard && process.env.NEXT_PUBLIC_TECHNICIAN_WEB_ACCESS !== "1"
+    !!user && isTechnician && !!isDashboard && !TECHNICIAN_WEB_ACCESS
 
   useEffect(() => {
     if (!loading) {
