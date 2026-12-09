@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { adminAuth } from "@/lib/firebase/admin";
 import { requireVerifiedRole } from "@/lib/auth/require-role";
 import { headers } from "@/lib/technician/http";
-import { check } from "./core";
+import { check, SigningError } from "./core";
 export function responseHeaders(request: NextRequest) {
   return {
     ...headers(request),
@@ -53,10 +53,16 @@ export async function body(request: NextRequest) {
 export function fail(request: NextRequest, error: any) {
   const status =
     Number(error?.status) || (error instanceof SyntaxError ? 400 : 500);
+  const configurationUnavailable =
+    error instanceof SigningError && error.code === "REMOTE_SIGNATURE_UNAVAILABLE";
+  if (configurationUnavailable)
+    console.error("Remote signature configuration", error.message);
   return NextResponse.json(
     {
       error:
-        status >= 500
+        configurationUnavailable
+          ? "Serviciul de semnare prin email este indisponibil. Contactează administratorul."
+          : status >= 500
           ? "Semnarea prin email nu este disponibilă momentan. Reîncearcă sau contactează administratorul."
           : error.message,
       code: error?.code || "SIGNING_ERROR",

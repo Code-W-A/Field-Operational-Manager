@@ -466,6 +466,8 @@ export function commitDocument(
       "installation.closedReason": "completed",
       "installation.completionDocumentId": "final",
       statusLucrare: "Finalizat",
+      preluatDispecer: false,
+      preluatDe: FieldValue.delete(),
       updatedAt: FieldValue.serverTimestamp(),
     });
   }

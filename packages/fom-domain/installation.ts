@@ -143,6 +143,7 @@ export type InstallationListResponse = {
     statusLucrare: string;
     anulat?: boolean;
     motivAnulare?: string;
+    preluatDispecer?: boolean;
     anulatDe?: string;
     tehnicieni: string[];
     dataEmiterii?: string;
@@ -163,6 +164,7 @@ export type InstallationListResponse = {
     id: string;
     documentSnapshot: InstallationDocument;
     delivery?: import("./wire").DeliveryResult;
+    remoteSignatureEvidence?: unknown;
   } | null;
 };
 

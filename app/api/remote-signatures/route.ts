@@ -19,7 +19,10 @@ export async function GET(r: NextRequest) {
       a.uid,
       Object.fromEntries(r.nextUrl.searchParams),
     );
-    return NextResponse.json(value, { headers: responseHeaders(r) });
+    const result = r.nextUrl.searchParams.get("format") === "object"
+      ? value ?? {}
+      : value;
+    return NextResponse.json(result, { headers: responseHeaders(r) });
   } catch (e) {
     return fail(r, e);
   }

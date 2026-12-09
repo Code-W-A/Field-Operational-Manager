@@ -1423,6 +1423,8 @@ export function installationService(db: Firestore) {
         "installation.closedReason": "completed",
         "installation.completionDocumentId": "final",
         statusLucrare: "Finalizat",
+        preluatDispecer: false,
+        preluatDe: FieldValue.delete(),
         updatedAt: FieldValue.serverTimestamp(),
       });
       audit(tx, workId, actor, "complete");
@@ -1547,6 +1549,7 @@ export function installationService(db: Firestore) {
         locatie: work.locatie,
         nrLucrare: work.nrLucrare,
         statusLucrare: work.statusLucrare,
+        preluatDispecer: work.preluatDispecer === true,
         anulat: Boolean(work.anulat || work.statusLucrare === "Anulat"),
         motivAnulare: work.motivAnulare || "",
         anulatDe: work.anulatDe || "",

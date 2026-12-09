@@ -4,7 +4,7 @@ import { build } from "esbuild";
 import Module from "node:module";
 import { NextRequest } from "next/server";
 
-test("attendance-only bootstrap keeps access checks and avoids tickets and offline grants", async () => {
+test("bootstrap keeps access checks, loads tickets only for full requests and never issues offline grants", async () => {
   const state = { blocked: false, attendance: 0, full: 0, grants: 0, checks: 0 };
   (globalThis as any).__attendanceRouteTest = state;
   const mocks: Record<string, string> = {
@@ -35,7 +35,8 @@ test("attendance-only bootstrap keeps access checks and avoids tickets and offli
     assert.equal(data.bundle.attendance[0].id,"active");
     assert.equal(state.full,0);assert.equal(state.grants,0);assert.equal(state.checks,1);
     response=await mod.exports.GET(request());
-    assert.equal(response.status,200);assert.equal(state.full,1);assert.equal(state.grants,1);
+    assert.equal(response.status,200);assert.equal(state.full,1);assert.equal(state.grants,0);
+    assert.equal((await response.json()).bundle.offlineTicketGrant,undefined);
     state.blocked=true;
     response=await mod.exports.GET(request("?attendance=1"));
     assert.equal(response.status,403);assert.equal(state.attendance,1);

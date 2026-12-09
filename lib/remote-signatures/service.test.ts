@@ -7,6 +7,8 @@ import { getFirestore } from "firebase-admin/firestore";
 import { remoteSigning } from "./service";
 import { DECLARATION_VERSION, digest, token } from "./core";
 import { remoteSignatureContentChanged } from "@/packages/fom-domain/remote-signatures";
+import { installationService } from "@/lib/installations/service";
+import { visibleWork } from "@/packages/fom-domain";
 
 assert.match(
   process.env.FIRESTORE_EMULATOR_HOST || "",
@@ -288,20 +290,41 @@ test("installation sheet closes only the sheet, preserves timing and signatures"
     false,
   );
 });
-test("completion closes installation once after all sheets signed", async () => {
+test("remote completion opens a new handoff and a confirmation retry preserves the final pickup", async () => {
   await installation(true);
+  const work = db.doc("lucrari/work");
+  const technician = { uid: "tech", displayName: "Tehnician test", role: "tehnician" as const };
+  const manager = { uid: "manager", role: "dispecer" };
+  await db.doc("users/manager").set({ role: manager.role, displayName: "Dispecer test" });
+  await work.update({
+    preluatDispecer: true,
+    preluatDe: "Preluare anterioară",
+    "installation.assignmentVersion": 2,
+    "installation.lastPickupVersion": 0,
+  });
   const r = await create("completion");
   await submit(r);
-  await service.confirm(r!.id, credentials(r, "confirm").token, true);
-  assert.equal(
-    (await db.doc("lucrari/work").get()).data()!.installation.closedReason,
-    "completed",
-  );
+  const confirmation = credentials(r, "confirm").token;
+  await service.confirm(r!.id, confirmation, true);
+  const completed = (await work.get()).data()!;
+  assert.equal(completed.installation.closedReason, "completed");
+  assert.equal(completed.preluatDispecer, false);
+  assert.equal(completed.preluatDe, undefined);
+  assert(visibleWork(completed, technician));
   const final = (
     await db.doc("lucrari/work/installationCompletion/final").get()
   ).data()!;
   assert.equal(final.documentSnapshot.sheetReferences.length, 1);
   assert.equal(final.documentSnapshot.beneficiarySignature, png);
+  await installationService(db).manage(manager, "work", {
+    work: { preluatDispecer: true },
+    expectedAssignmentVersion: 2,
+  });
+  await service.confirm(r!.id, confirmation, true);
+  const pickedUp = (await work.get()).data()!;
+  assert.equal(pickedUp.preluatDispecer, true);
+  assert(!visibleWork(pickedUp, technician));
+  assert.deepEqual((await db.doc("lucrari/work/installationCompletion/final").get()).data(), final);
 });
 for (const change of ["edit", "reassign", "cancel", "disabled"])
   test(`${change} rejects pending confirmation and retains the original evidence`, async () => {

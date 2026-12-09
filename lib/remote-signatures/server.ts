@@ -11,7 +11,7 @@ import {
   resolveMailTransportPolicy,
 } from "@/lib/email/mail-transport-policy.server";
 import { loadCurrentTicketRecipients } from "@/lib/work-documents/current-ticket-recipients.server";
-import { check, signingSecret, type Data } from "./core";
+import { check, SigningError, signingSecret, type Data } from "./core";
 import { remoteSigning, type MailStage } from "./service";
 
 export async function signingPdf(r: Data, revision = false) {
@@ -55,13 +55,16 @@ export async function signingPdf(r: Data, revision = false) {
 export function signingServer() {
   const secret = signingSecret();
   const origin = process.env.REMOTE_SIGNATURE_ORIGIN || "";
-  check(
+  const validOrigin =
     /^https:\/\/[^/]+$/.test(origin) ||
-      (process.env.NEXT_PUBLIC_USE_FIREBASE_EMULATORS === "true" &&
-        /^http:\/\/(localhost|127\.0\.0\.1):\d+$/.test(origin)),
-    "Adresa publică de semnare nu este configurată.",
-    503,
-  );
+    (process.env.NEXT_PUBLIC_USE_FIREBASE_EMULATORS === "true" &&
+      /^http:\/\/(localhost|127\.0\.0\.1):\d+$/.test(origin));
+  if (!validOrigin)
+    throw new SigningError(
+      "REMOTE_SIGNATURE_ORIGIN lipsește sau este invalidă.",
+      503,
+      "REMOTE_SIGNATURE_UNAVAILABLE",
+    );
   return remoteSigning(adminDb, {
     secret,
     origin,

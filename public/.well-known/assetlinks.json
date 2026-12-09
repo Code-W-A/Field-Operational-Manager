@@ -1,0 +1,12 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "ro.fom.teren",
+      "sha256_cert_fingerprints": [
+        "65:6D:E0:C6:29:57:9A:65:DE:0B:C4:26:1A:91:24:A6:8C:6F:FF:AC:07:71:63:5B:3E:88:F6:23:95:FE:79:3A"
+      ]
+    }
+  }
+]

@@ -900,6 +900,53 @@ test("complete end-to-end across continuation retains all sheets and separate fi
     done.document?.documentSnapshot,
   );
 });
+test("finalization reopens the handoff after an earlier pickup and reassignment", async () => {
+  const work = await create();
+  for (const equipmentId of workInput.equipmentIds) {
+    const { sheet } = await start(work.id, equipmentId);
+    await close(work.id, sheet, "completed");
+  }
+  await service.manage(manager, work.id, {
+    work: { preluatDispecer: true },
+    expectedAssignmentVersion: 0,
+  });
+  await service.edit(manager, work.id, { tehnicieni: ["Tehnician unu"] });
+  const ref = db.doc(`lucrari/${work.id}`);
+  assert.equal((await ref.get()).get("preluatDispecer"), true);
+
+  const mobile = technicianService(db);
+  const command: Command = {
+    action: "installation",
+    entityId: work.id,
+    mutationId: randomUUID(),
+    attendanceId: "completion-test",
+    occurredAt: new Date().toISOString(),
+    baseVersion: versionOf((await ref.get()).data()!),
+    payload: { action: "complete", signatures: signed },
+  };
+  await db.doc("attendance/completion-test").set({
+    userId: tech.uid,
+    status: "active",
+    sessionStart: new Date(Date.now() - 60_000),
+  });
+  await db.doc(`attendanceActiveSessions/${tech.uid}`).set({ sessionId: "completion-test" });
+  const result = await mobile.command(tech.uid, command);
+  const completed = await ref.get();
+  assert.equal(completed.get("preluatDispecer"), false);
+  assert.equal(completed.get("preluatDe"), undefined);
+  assert.deepEqual(completed.get("tehnicieni"), ["Tehnician unu"]);
+  assert((await mobile.bundle(tech.uid)).works.some((item) => item.id === work.id));
+  assert.equal((await service.list(tech, work.id)).completion?.id, "final");
+
+  await service.manage(manager, work.id, {
+    work: { preluatDispecer: true },
+    expectedAssignmentVersion: completed.get("installation.assignmentVersion"),
+  });
+  assert.deepEqual(await mobile.command(tech.uid, command), result);
+  assert.equal((await ref.get()).get("preluatDispecer"), true);
+  assert(!(await mobile.bundle(tech.uid)).works.some((item) => item.id === work.id));
+  assert.equal((await ref.collection("installationAudit").where("action", "==", "pickup").get()).size, 2);
+});
 test("secondary viewers cannot read internal note; paginated history keeps independent sheets", async () => {
   const work = await create();
   const { sheet } = await start(work.id);

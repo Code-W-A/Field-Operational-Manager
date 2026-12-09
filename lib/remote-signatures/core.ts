@@ -74,11 +74,12 @@ export function email(value: unknown) {
 }
 export function signingSecret() {
   const secret = process.env.REMOTE_SIGNATURE_SECRET || "";
-  check(
-    Buffer.byteLength(secret) >= 32,
-    "Semnarea prin email nu este încă configurată.",
-    503,
-  );
+  if (Buffer.byteLength(secret) < 32)
+    throw new SigningError(
+      "REMOTE_SIGNATURE_SECRET lipsește sau are mai puțin de 32 de octeți.",
+      503,
+      "REMOTE_SIGNATURE_UNAVAILABLE",
+    );
   return secret;
 }
 // Reconstructible by the server for copying/resending; never expose the secret.

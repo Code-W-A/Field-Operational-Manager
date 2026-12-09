@@ -1,5 +1,3 @@
-import { issueDraftGrant } from "@/lib/mobile/draft-grant";
-import { adminDb } from "@/lib/firebase/admin";
 import { FOM_CONTRACT_VERSION } from "@/packages/fom-domain";
 import { installationService } from "@/lib/installations/service";
 import { NextRequest, NextResponse } from "next/server";
@@ -39,13 +37,7 @@ export async function GET(request: NextRequest) {
       : access.activeSessionId && !attendanceOnly
         ? await service.bundle(a.uid)
         : await mobileAccess.attendanceBundle(a.uid);
-    if (bundle && access.activeSessionId && !attendanceOnly)
-      bundle.offlineTicketGrant = await issueDraftGrant(
-        adminDb,
-        a.uid,
-        access.activeSessionId,
-        bundle.works.map((w) => w.id),
-      );
+    // The mobile app is online-only: no offline ticket grant is issued.
     return NextResponse.json(
       {
         contractVersion: FOM_CONTRACT_VERSION,
