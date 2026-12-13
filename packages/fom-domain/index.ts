@@ -445,3 +445,5 @@ export * from "./offline-stop";
 export * from "./photo-limits";
 
 export * from "./remote-signatures";
+
+export * from "./intervention-merge";

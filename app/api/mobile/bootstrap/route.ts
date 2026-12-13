@@ -36,7 +36,7 @@ export async function GET(request: NextRequest) {
       ? undefined
       : access.activeSessionId && !attendanceOnly
         ? await service.bundle(a.uid)
-        : await mobileAccess.attendanceBundle(a.uid);
+        : await mobileAccess.attendanceBundle(a.uid, !attendanceOnly);
     // The mobile app is online-only: no offline ticket grant is issued.
     return NextResponse.json(
       {

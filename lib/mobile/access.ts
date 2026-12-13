@@ -67,12 +67,16 @@ export function mobileAccessService(db: Firestore) {
       );
     return access;
   }
-  async function attendanceBundle(uid: string): Promise<Bundle> {
-    const [sessions, employees, defaults, holidays] = await Promise.all([
+  /** With `withRequests`, also the technician's own HR requests (available without attendance). */
+  async function attendanceBundle(uid: string, withRequests = false): Promise<Bundle> {
+    const [sessions, employees, defaults, holidays, requests] = await Promise.all([
       db.collection("attendance").where("userId", "==", uid).get(),
       db.collection("hrEmployees").where("userUid", "==", uid).get(),
       db.collection("hrSettings").doc("defaults").get(),
       db.collection("hrHolidays").get(),
+      withRequests
+        ? db.collection("hrRequests").where("requesterUid", "==", uid).get()
+        : Promise.resolve(null),
     ]);
     const employee = employees.size === 1 ? employees.docs[0] : undefined,
       e = employee?.data();
@@ -91,10 +95,21 @@ export function mobileAccessService(db: Firestore) {
             programLucru: e?.programLucru || {},
             programLucruStart: e?.programLucruStart || "",
             programLucruEnd: e?.programLucruEnd || "",
+            ...(withRequests && Array.isArray(e?.sectorIds)
+              ? { sectorIds: e.sectorIds }
+              : {}),
           } as Bundle["employee"])
         : null,
       ...(employees.size > 1
         ? { employeeAssociationError: AMBIGUOUS_ATTENDANCE_HR }
+        : {}),
+      ...(requests
+        ? {
+            requests: requests.docs.map((r) => ({
+              ...r.data(),
+              id: r.id,
+            })) as Bundle["requests"],
+          }
         : {}),
       attendanceSettings: {
         defaults: defaults.data() || {},

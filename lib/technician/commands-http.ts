@@ -1,6 +1,7 @@
 import {
   FOM_CONTRACT_VERSION,
   attendanceAction,
+  attendanceFreeAction,
   assertCommand,
 } from "@/packages/fom-domain";
 import { NextRequest, NextResponse } from "next/server";
@@ -25,7 +26,7 @@ export function commandHandler(
         assertCommand(command);
         await mobileAccess.requireAccess(
           a.uid,
-          !attendanceAction(command.action) && !command.offlineWork && !command.offlineStop,
+          !attendanceFreeAction(command.action) && !command.offlineWork && !command.offlineStop,
         );
       }
       const result = await service.command(a.uid, command, channel);

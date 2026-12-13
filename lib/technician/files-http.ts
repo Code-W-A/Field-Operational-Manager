@@ -43,7 +43,8 @@ export function fileHandlers(
       if (mobile)
         await mobileAccess.requireAccess(
           a.uid,
-          purpose !== "attendance-selfie" && !offlineStopCommand,
+          // HR medical documents belong to a personal request, not to the work day.
+          purpose !== "attendance-selfie" && purpose !== "medical" && !offlineStopCommand,
         );
       if (form.get("uploadMode") === "authorize") {
         if (!mobile) throw new MobileError("Operație mobilă necesară.", 403);

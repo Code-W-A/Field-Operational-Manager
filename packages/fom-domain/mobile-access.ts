@@ -47,3 +47,8 @@ export function attendanceAction(action: unknown): boolean {
     action === "attendance.extra"
   );
 }
+/** Mobile commands allowed without an active attendance session. */
+export function attendanceFreeAction(action: unknown): boolean {
+  // Personal HR requests (leave, overtime, …) do not depend on the work day.
+  return attendanceAction(action) || action === "request.create";
+}
