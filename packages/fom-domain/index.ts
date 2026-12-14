@@ -30,6 +30,7 @@ export * from "./revision";
 export * from "./hr-validation";
 export * from "./overtime-duration";
 export * from "./validation";
+export * from "./receipts";
 export { requestCreateDraft } from "./payload-validation";
 export type RecordData = Record<string, any>;
 export type Actor = { uid: string; displayName: string; role: string };
@@ -91,6 +92,7 @@ export const HR_KINDS = {
   DEL: "Delegație",
   CORRECT_HOURS: "Corectare ore",
   ADD_OVERTIME: "Ore suplimentare",
+  BON: "Bon de decontat",
 };
 export const versionOf = (work: RecordData): string | null => {
   if (typeof work.mobileVersion === "string") return work.mobileVersion;

@@ -54,18 +54,23 @@ async function main() {
     const directory = await mkdtemp(path.join(tmpdir(), "fom-update-policy-api-"))
     await symlink(path.join(root, "node_modules"), path.join(directory, "node_modules"))
     const outfile = path.join(directory, "server.cjs")
-    await build({ entryPoints: [path.join(root, "lib/mobile-update/server.ts")], outfile, platform: "node", format: "cjs", bundle: true, packages: "external", tsconfig: path.join(root, "tsconfig.json"), plugins: [{ name: "isolated-emulator-context", setup(builder) {
+    await build({ stdin: { contents: "export * from './lib/mobile-update/server'; export * as access from './app/api/technician/web-access/route'", resolveDir: root, loader: "ts" }, outfile, platform: "node", format: "cjs", bundle: true, packages: "external", tsconfig: path.join(root, "tsconfig.json"), plugins: [{ name: "isolated-emulator-context", setup(builder) {
       builder.onResolve({ filter: /^@\/lib\/firebase\/admin$/ }, () => ({ path: "admin", namespace: "fixture" }))
       builder.onResolve({ filter: /^next\/headers$/ }, () => ({ path: "cookies", namespace: "fixture" }))
       builder.onLoad({ filter: /.*/, namespace: "fixture" }, args => ({ contents: args.path === "admin"
         ? "export const adminDb = globalThis.__updateDb; export const adminAuth = globalThis.__updateAuth;"
         : "export const cookies = async () => ({ get: key => globalThis.__updateCookies[key] ? { value: globalThis.__updateCookies[key] } : undefined });", loader: "js" }))
     } }] })
-    const { updatePolicyHandlers: api } = createRequire(outfile)(outfile)
+    const { updatePolicyHandlers: api, access } = createRequire(outfile)(outfile)
     const policy = { enabled: true, minimumAndroidVersionCode: 3, message: "Actualizează aplicația." }
     const request = (role?: string, data: unknown = policy) => new Request("http://localhost/api/admin/mobile-update-policy", {
       method: "PUT", headers: { "Content-Type": "application/json", ...(role ? { Authorization: `Bearer ${tokens[role]}` } : {}) }, body: JSON.stringify(data),
     })
+    assert.equal((await access.GET(request())).status, 401)
+    assert.equal((await access.GET(request("client"))).status, 403)
+    assert.equal((await access.PUT(request("tehnician", { mobileOnly: true }))).status, 403)
+    assert.equal((await access.PUT(request("admin", { mobileOnly: "false" }))).status, 400)
+    assert.deepEqual(await (await access.GET(request("tehnician"))).json(), { mobileOnly: false })
     assert.equal((await (await api.publicGet()).json()).enabled, false)
     assert.equal((await db.doc("mobileUpdatePolicies/android").get()).exists, false)
     assert.equal((await api.adminGet(request())).status, 401)
@@ -95,24 +100,29 @@ async function main() {
     assert.equal((await (await api.publicGet()).json()).enabled, false)
     console.log("PASS: real Auth/Firestore emulators, verified admin API, cookie forgery rejection, audit metadata, public response, direct Firestore denial and disabling.")
 
-    const ui = await build({ stdin: { contents: `import React from 'react'; import {createRoot} from 'react-dom/client'; import {MobileAppTab} from './components/settings/mobile-app-tab'; createRoot(document.getElementById('root')).render(<MobileAppTab/>);`, resolveDir: root, loader: "tsx" },
+    const ui = await build({ stdin: { contents: `import React from 'react'; import {createRoot} from 'react-dom/client'; import {MobileAppTab} from './components/settings/mobile-app-tab'; import {ProtectedRoute} from './components/protected-route';
+      createRoot(document.getElementById('root')).render(location.pathname === '/' ? <MobileAppTab/> : <ProtectedRoute>Tichet deschis</ProtectedRoute>);`, resolveDir: root, loader: "tsx" },
       bundle: true, write: false, platform: "browser", format: "iife", jsx: "automatic", tsconfig: path.join(root, "tsconfig.json"),
       plugins: [{ name: "admin-test-identity", setup(builder) {
+        builder.onResolve({ filter: /^(next\/navigation|@\/lib\/(firebase\/auth|sentry\/report-error))$/ }, () => ({ path: "deps", namespace: "deps" }))
+        builder.onLoad({ filter: /.*/, namespace: "deps" }, () => ({ contents: "export const useRouter=()=>({}), usePathname=()=>location.pathname, signOut=async()=>{}, reportToSentry=()=>{}" }))
         builder.onResolve({ filter: /^@\/contexts\/AuthContext$/ }, () => ({ path: "auth", namespace: "ui-fixture" }))
-        builder.onLoad({ filter: /.*/, namespace: "ui-fixture" }, () => ({ contents: "const user = {getIdToken: async()=>window.testToken}; export const useAuth = ()=>({user});", loader: "js" }))
+        builder.onLoad({ filter: /.*/, namespace: "ui-fixture" }, () => ({ contents: "const user = {uid: 'test', getIdToken: async()=>window.testToken}; export const useAuth = ()=>({user,userData:{role:window.testRole || 'admin'},loading:false});", loader: "js" }))
       } }],
     })
     const server = createServer(async (req, res) => {
       try {
         if (req.url === "/bundle.js") { res.setHeader("Content-Type", "application/javascript"); res.end(ui.outputFiles[0].text); return }
-        if (req.url === "/api/admin/mobile-update-policy") {
+        const isAccess = req.url === "/api/technician/web-access"
+        if (isAccess || req.url === "/api/admin/mobile-update-policy") {
           const chunks: Buffer[] = []
           for await (const chunk of req) chunks.push(Buffer.from(chunk))
           const httpRequest = new Request("http://localhost/api/admin/mobile-update-policy", {
             method: req.method, headers: req.headers as Record<string, string>,
             ...(req.method === "PUT" ? { body: Buffer.concat(chunks).toString() } : {}),
           })
-          const response = await (req.method === "PUT" ? api.adminPut(httpRequest) : api.adminGet(httpRequest))
+          const response = isAccess ? await access[req.method!](httpRequest)
+            : await (req.method === "PUT" ? api.adminPut(httpRequest) : api.adminGet(httpRequest))
           res.writeHead(response.status, Object.fromEntries(response.headers)); res.end(await response.text()); return
         }
         res.setHeader("Content-Type", "text/html; charset=utf-8")
@@ -129,6 +139,41 @@ async function main() {
       await page.addInitScript(token => { (window as unknown as { testToken: string }).testToken = token }, tokens.admin)
       const address = server.address() as { port: number }
       await page.goto(`http://127.0.0.1:${address.port}`)
+      const mobile = page.getByRole("switch", { name: /Obligă tehnicienii/ })
+      await expect(mobile).toBeEnabled()
+      await expect(mobile).not.toBeChecked()
+      const tech = await browser.newPage({ userAgent: "Android" })
+      await tech.clock.install()
+      await tech.addInitScript(token => { Object.assign(window, { testToken: token, testRole: "tehnician" }) }, tokens.tehnician)
+      const ticket = `http://127.0.0.1:${address.port}/dashboard/lucrari/abc`
+      await tech.goto(ticket)
+      await expect(tech.getByText("Tichet deschis")).toBeVisible()
+      await mobile.click()
+      await expect(mobile).toBeChecked()
+      await tech.clock.fastForward(31000)
+      const gate = tech.getByRole("link", { name: "Deschide aplicația FOM" })
+      await expect(gate).toHaveAttribute("href", /^intent:\/\/ticket\/abc#/)
+      await tech.reload()
+      await expect(gate).toBeVisible()
+      await page.reload()
+      await expect(mobile).toBeChecked()
+      const admin = await browser.newPage()
+      await admin.goto(ticket)
+      await expect(admin.getByText("Tichet deschis")).toBeVisible()
+      await admin.close()
+      await page.route("**/api/technician/web-access", route => route.fulfill({ status: 503, json: {} }))
+      await mobile.click()
+      await expect(page.getByRole("alert")).toBeVisible()
+      await expect(mobile).toBeChecked()
+      await page.unroute("**/api/technician/web-access")
+      await page.getByRole("button", { name: "Reîncarcă setarea", exact: true }).click()
+      await mobile.click()
+      await expect(mobile).not.toBeChecked()
+      await tech.evaluate(() => window.dispatchEvent(new Event("focus")))
+      await expect(tech.getByText("Tichet deschis")).toBeVisible()
+      await tech.close()
+      await page.reload()
+      console.log("PASS: technician access, admin exemption, Android ticket link, refresh and failed save.")
       const toggle = page.getByRole("switch", { name: "Actualizare obligatorie Android" })
       await expect(toggle).toBeEnabled()
       await expect(toggle).not.toBeChecked()

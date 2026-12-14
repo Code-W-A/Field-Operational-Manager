@@ -40,11 +40,12 @@ export function fileHandlers(
           await validateOfflineStop(adminDb, tx, a.uid, a.displayName, work, command, sheet);
         });
       }
+      // HR medical documents and receipt photos belong to a personal request, not to the work day.
+      const personal = purpose === "medical" || purpose === "receipt";
       if (mobile)
         await mobileAccess.requireAccess(
           a.uid,
-          // HR medical documents belong to a personal request, not to the work day.
-          purpose !== "attendance-selfie" && purpose !== "medical" && !offlineStopCommand,
+          purpose !== "attendance-selfie" && !personal && !offlineStopCommand,
         );
       if (form.get("uploadMode") === "authorize") {
         if (!mobile) throw new MobileError("Operație mobilă necesară.", 403);
@@ -102,7 +103,7 @@ export function fileHandlers(
           type: photo.contentType,
         });
       }
-      const sizeLimit = mobile && ["photo", "installation"].includes(purpose) && file instanceof File
+      const sizeLimit = mobile && ["photo", "installation", "receipt"].includes(purpose) && file instanceof File
         ? fileSizeLimit(file.type) : LEGACY_FILE_BYTES;
       if (
         !/^[\w-]{8,120}$/.test(fileId) ||
@@ -150,13 +151,15 @@ export function fileHandlers(
           .get();
         if (employees.size !== 1)
           throw new MobileError("Asociere HR necesară.", 403);
-      } else if (purpose !== "medical") {
+      } else if (!personal) {
         if (!/^[\w-]{1,160}$/.test(workId) || file.type === "application/pdf")
           throw new MobileError("Fotografie invalidă.");
         const w = await adminDb.collection("lucrari").doc(workId).get();
         if (!assigned(w.data() || {}, a) || w.data()?.raportDataLocked)
           throw new MobileError("Tichet inaccesibil.", 403);
       } else {
+        if (purpose === "receipt" && (workId || file.type === "application/pdf"))
+          throw new MobileError("Fotografia bonului trebuie să fie o imagine JPEG sau PNG.");
         const emp = await adminDb
           .collection("hrEmployees")
           .where("userUid", "==", a.uid)
@@ -164,14 +167,16 @@ export function fileHandlers(
         if (emp.size !== 1) throw new MobileError("Asociere HR necesară.", 403);
       }
       if (
-        !["medical", "photo", "installation", "attendance-selfie"].includes(
+        !["medical", "receipt", "photo", "installation", "attendance-selfie"].includes(
           purpose,
         )
       )
         throw new MobileError("Scop de fișier invalid.");
       const path = selfie
           ? `attendance/selfies/${a.uid}/${sessionId}/${kind}-${fileId}.jpg`
-          : `mobile/${a.uid}/${workId || "medical"}/${fileId}`,
+          : purpose === "receipt"
+            ? `mobile/${a.uid}/receipts/${fileId}`
+            : `mobile/${a.uid}/${workId || "medical"}/${fileId}`,
         ref = adminDb.collection("mobileFiles").doc(`${a.uid}_${fileId}`),
         digest = createHash("sha256").update(bytes).digest("hex"),
         sheetId = String(form.get("sheetId") || "");

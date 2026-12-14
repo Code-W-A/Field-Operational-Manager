@@ -68,3 +68,56 @@ test("tehnicianul nu poate emite delegația; adminul și dispecerul pot", () => 
     null,
   )
 })
+
+test("bonul de decontat e un tip de cerere al salariatului, cu nr. bon și valoare în listă", () => {
+  assert.equal(HR_REQUEST_KINDS.includes("BON"), true)
+  assert.equal(technicianSelfServiceKinds().includes("BON"), true)
+  assert.equal(technicianRequestKindError("BON"), null)
+  const receipt: HrRequest = {
+    id: "req-bon",
+    employeeId: "emp-1",
+    requesterUid: "user-1",
+    sectorId: "sec-1",
+    managerUid: "mgr-1",
+    kind: "BON",
+    status: "pending",
+    payload: {
+      kind: "BON",
+      date: "2026-12-03",
+      receiptNumber: "4567",
+      amount: 1234.5,
+      reason: "Cabluri",
+      receiptPhotoUrl: "https://storage.example/bon.jpg",
+    },
+    createdAt: Date.now(),
+    updatedAt: Date.now(),
+  }
+  const label = hrRequestDateLabel(receipt)
+  assert.match(label, /2026/)
+  assert.match(label, /Bon 4567/)
+  assert.match(label, /1\.234,50 lei/)
+  assert.equal(
+    validateHrRequestCreateInput({
+      employeeId: "emp",
+      requesterUid: "user-1",
+      sectorId: "dep",
+      managerUid: "mgr",
+      kind: "BON",
+      payload: receipt.payload,
+    }),
+    null,
+  )
+  assert.match(
+    String(
+      validateHrRequestCreateInput({
+        employeeId: "emp",
+        requesterUid: "user-1",
+        sectorId: "dep",
+        managerUid: "mgr",
+        kind: "BON",
+        payload: { ...receipt.payload, receiptPhotoUrl: "" } as any,
+      }),
+    ),
+    /Fotografiază bonul/,
+  )
+})

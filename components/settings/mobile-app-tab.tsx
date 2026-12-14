@@ -1,6 +1,8 @@
 "use client"
 
 import { useEffect, useState } from "react"
+import type { User } from "firebase/auth"
+import { useTechnicianWebAccess } from "@/lib/config/technician-web-access"
 import { useAuth } from "@/contexts/AuthContext"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -11,6 +13,52 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { DEFAULT_POLICY, parsePolicy, type AndroidUpdatePolicy } from "@/lib/mobile-update/policy"
 
 export function MobileAppTab() {
+  const { user } = useAuth()
+  return (
+    <div className="space-y-6">
+      {user && <TechnicianAccessCard key={user.uid} user={user} />}
+      <AndroidUpdateCard />
+    </div>
+  )
+}
+
+function TechnicianAccessCard({ user }: { user: User }) {
+  const { mobileOnly, save, saving, saved, error, reload } = useTechnicianWebAccess(user, false)
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Accesul tehnicienilor</CardTitle>
+        <CardDescription>Setarea se aplică tuturor tehnicienilor și se salvează automat.</CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-3">
+        <div className="flex items-center gap-3">
+          <Switch id="technician-mobile-only" checked={mobileOnly ?? false}
+            disabled={mobileOnly === undefined || saving || !!error} onCheckedChange={save} />
+          <Label htmlFor="technician-mobile-only">Obligă tehnicienii să folosească aplicația mobilă</Label>
+        </div>
+        {error ? (
+          <div role="alert" className="flex items-center gap-3 text-sm text-red-700">
+            {error}
+            <Button type="button" variant="outline" onClick={reload}>Reîncarcă setarea</Button>
+          </div>
+        ) : (
+          <p aria-live="polite" className="text-sm text-muted-foreground">
+            {saving ? "Se salvează..." : mobileOnly === undefined ? "Se încarcă..." : (
+              <>
+                {saved && "Setare salvată. "}
+                {mobileOnly
+                  ? "Pe web, tehnicienii văd doar ecranul „Folosește aplicația mobilă FOM”."
+                  : "Tehnicienii pot folosi atât aplicația web, cât și aplicația mobilă."}
+              </>
+            )}
+          </p>
+        )}
+      </CardContent>
+    </Card>
+  )
+}
+
+function AndroidUpdateCard() {
   const { user } = useAuth()
   const [policy, setPolicy] = useState<AndroidUpdatePolicy>(DEFAULT_POLICY)
   const [build, setBuild] = useState("1")

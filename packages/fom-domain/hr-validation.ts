@@ -1,6 +1,7 @@
 /** Pure validation extracted from Next.js lib/hr/request-validation.ts. */
 import type { HrRequestKind, HrRequestPayload } from "./hr";
 import { overtimeIntervalError } from "./overtime-duration";
+import { validateReceiptPayload } from "./receipts";
 
 function isIsoDate(value: unknown): value is string {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(value ?? ""));
@@ -71,6 +72,12 @@ export function validateHrRequestPayload(
     if (start === null || end === null || start >= end)
       return "Intervalul învoirii trebuie să aibă un sfârșit după început.";
     return null;
+  }
+
+  if (kind === "BON") {
+    return validateReceiptPayload(
+      payload as Extract<HrRequestPayload, { kind: "BON" }>,
+    );
   }
 
   if (kind === "CORRECT_HOURS" || kind === "ADD_OVERTIME") {

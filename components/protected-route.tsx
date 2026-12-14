@@ -9,7 +9,8 @@ import { reportToSentry } from "@/lib/sentry/report-error"
 import type { UserRole } from "@/lib/firebase/auth"
 import { signOut as firebaseSignOut } from "@/lib/firebase/auth"
 import { MobileAppGate } from "@/components/mobile-app-gate"
-import { TECHNICIAN_WEB_ACCESS } from "@/lib/config/technician-web-access"
+import type { User } from "firebase/auth"
+import { useTechnicianWebAccess } from "@/lib/config/technician-web-access"
 
 interface ProtectedRouteProps {
   children: React.ReactNode
@@ -32,9 +33,6 @@ export function ProtectedRoute({ children, allowedRoles }: ProtectedRouteProps) 
   const shouldRedirectTechnicianToLucrari = !!user && isTechnician && pathname === "/dashboard"
   const shouldRedirectKioskToKiosk = !!user && isKiosk && pathname !== "/kiosk" && !pathname?.startsWith("/kiosk/")
   const shouldBlockUntilRoleKnown = !!user && !loading && !userData
-  // Web access for technicians is switched in lib/config/technician-web-access.ts.
-  const technicianWebBlocked =
-    !!user && isTechnician && !!isDashboard && !TECHNICIAN_WEB_ACCESS
 
   useEffect(() => {
     if (!loading) {
@@ -99,8 +97,6 @@ export function ProtectedRoute({ children, allowedRoles }: ProtectedRouteProps) 
     )
   }
 
-  if (technicianWebBlocked) return <MobileAppGate />
-
   // Prevent UI flashes before role-based redirects.
   if (shouldBlockUntilRoleKnown || shouldRedirectClientToPortal || shouldRedirectTechnicianToLucrari || shouldRedirectKioskToKiosk) {
     return (
@@ -121,5 +117,22 @@ export function ProtectedRoute({ children, allowedRoles }: ProtectedRouteProps) 
     return null
   }
 
+  if (isTechnician && isDashboard) {
+    return <TechnicianDashboard key={user.uid} user={user}>{children}</TechnicianDashboard>
+  }
+
   return <>{children}</>
+}
+
+function TechnicianDashboard({ user, children }: { user: User; children: React.ReactNode }) {
+  const { mobileOnly, error, reload } = useTechnicianWebAccess(user, true)
+  if (mobileOnly === undefined) {
+    return (
+      <div className="flex min-h-screen flex-col items-center justify-center gap-3">
+        <p>{error || "Se verifică accesul..."}</p>
+        {error && <button className="underline" onClick={reload}>Reîncearcă</button>}
+      </div>
+    )
+  }
+  return mobileOnly ? <MobileAppGate /> : <>{children}</>
 }

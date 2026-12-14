@@ -21,6 +21,7 @@ export const HR_REQUEST_KINDS = [
   "DEL",
   "CORRECT_HOURS",
   "ADD_OVERTIME",
+  "BON",
 ] as const;
 export function isPngSignature(value: unknown): value is string {
   if (

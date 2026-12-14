@@ -1,6 +1,7 @@
 import type { HrRequest, HrRequestKind, HrRequestStatus } from "@/lib/hr/types"
 import { formatOvertimeDuration } from "@/lib/hr/overtime-duration"
 import { formatRomanianDateISO } from "@/lib/utils/date-utils"
+import { formatLei, isValidReceiptAmount } from "@/packages/fom-domain/receipts"
 
 export const HR_REQUEST_KINDS: HrRequestKind[] = [
   "CO",
@@ -10,6 +11,7 @@ export const HR_REQUEST_KINDS: HrRequestKind[] = [
   "DEL",
   "CORRECT_HOURS",
   "ADD_OVERTIME",
+  "BON",
 ]
 
 export const TRAVEL_ORDER_TECHNICIAN_MESSAGE =
@@ -85,6 +87,8 @@ export function hrRequestKindLabel(kind: HrRequestKind) {
       return "Corectare ore de lucru"
     case "ADD_OVERTIME":
       return "Adăugare ore suplimentare"
+    case "BON":
+      return "Bon de decontat"
     default:
       return String(kind)
   }
@@ -98,6 +102,13 @@ export function hrRequestStatusLabel(status: HrRequest["status"]) {
 
 export function hrRequestDateLabel(req: HrRequest) {
   const p: any = req.payload as any
+  if (req.kind === "BON") {
+    const parts = [formatRomanianDateISO(p?.date) || String(p?.date || "—")]
+    const number = String(p?.receiptNumber || "").trim()
+    if (number) parts.push(`Bon ${number}`)
+    if (isValidReceiptAmount(p?.amount)) parts.push(formatLei(p.amount))
+    return parts.join(" • ")
+  }
   if (p?.startDate && p?.endDate) {
     return `${formatRomanianDateISO(p.startDate)} → ${formatRomanianDateISO(p.endDate)}`
   }

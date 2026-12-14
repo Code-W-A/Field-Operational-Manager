@@ -32,6 +32,14 @@ const specs: Record<string, { type: string; what: string }> = {
   CT3: { type: "Intervenție în contract", what: "dispecerul schimbă defectul reclamat (conținut semnat) cât semnăturile sunt doar locale" },
   PR5: { type: "Predare", what: "rețeaua cade exact la Mai târziu" },
   CC4: { type: PAID, what: "mod avion exact la Finalizează (cădere reală, nu firewall)" },
+  // Verificarea corecturilor (OTA 01a270ce): căutare, semnături, tichet închis, semnal blocat.
+  V1: { type: PAID, what: "regresie: Mai târziu păstrează semnăturile, schimbare nesemnată de dispecer, Finalizează" },
+  V2: { type: "Intervenție în contract", what: "dispecerul schimbă defectul după semnare: semnăturile se șterg cu mesaj" },
+  V3: { type: WORKSHOP, what: "dispecerul anulează: Tichet închis, fără Încearcă din nou" },
+  V4: { type: "Predare", what: "dispecerul șterge: Tichet indisponibil, fără Încearcă din nou" },
+  V5: { type: WARRANTY, what: "conexiune blocată la Finalizează: dialogul în ~40 s" },
+  V6: { type: WORKSHOP, what: "dispecerul anulează (refacut cu capturi): ce vede tehnicianul" },
+  V7: { type: PAID, what: "conexiune blocată la Finalizează după OTA 01a270ed: Semnal prea slab" },
 };
 const idOf = (k: string) => `${run}-${k.toLowerCase()}`;
 const roDate = (d: Date) => {

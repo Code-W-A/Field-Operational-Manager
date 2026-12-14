@@ -27,6 +27,7 @@ import { technicianCommand } from "@/lib/technician/client"
 import { auth, db } from "@/lib/firebase/config"
 import { isE2eTestMode } from "@/lib/utils/environment"
 import { hrRequestsVisibleTo, seesAllHrRequests } from "@/lib/hr/hr-requests"
+import { duplicateReceiptMessage, findDuplicateReceipt } from "@/packages/fom-domain/receipts"
 import { E2E_HR_DEPARTMENTS, E2E_HR_REQUESTS } from "@/lib/hr/e2e-fixtures"
 import { HR_SEED_EMPLOYEES, buildSeedTimesheets } from "./mock"
 import {
@@ -546,6 +547,8 @@ function requestKindLabelRo(kind: HrRequestKind): string {
       return "Corectare ore de lucru"
     case "ADD_OVERTIME":
       return "Adăugare ore suplimentare"
+    case "BON":
+      return "Bon de decontat"
     default:
       return String(kind)
   }
@@ -601,6 +604,26 @@ async function assertNoActiveRequestOverlap(params: {
         "Nu poți avea două cereri active în aceeași zi (exceptând Corectare ore și Ore suplimentare).",
     )
   }
+}
+
+/** Același bon (nr., dată, valoare) nu poate fi activ de două ori; un bon respins se poate retrimite. */
+async function assertNoDuplicateReceipt(params: {
+  employeeId: string
+  kind: HrRequestKind
+  payload: any
+  excludeRequestId?: string
+}) {
+  if (params.kind !== "BON" || !params.employeeId || !params.payload) return
+  const snap = await getDocs(
+    query(
+      collection(db, "hrRequests"),
+      where("employeeId", "==", params.employeeId),
+      where("status", "in", ["pending", "approved"]),
+    ),
+  )
+  const existing = snap.docs.map((d) => normalizeHrRequest(d.id, d.data()))
+  const duplicate = findDuplicateReceipt(existing, params.payload, params.excludeRequestId)
+  if (duplicate) throw new Error(duplicateReceiptMessage(params.payload, duplicate))
 }
 
 function normalizeHrRequest(id: string, data: any): HrRequest {
@@ -816,6 +839,11 @@ export async function createHrRequest(
     kind: request.kind,
     payload: request.payload,
   })
+  await assertNoDuplicateReceipt({
+    employeeId: request.employeeId,
+    kind: request.kind,
+    payload: request.payload,
+  })
   const ref = doc(collection(db, "hrRequests"))
   const counterRef = doc(db, "hrCounters", "leaveRequestSerial")
   const cleanRequest = removeUndefined(request as any) as Record<string, unknown>
@@ -860,6 +888,12 @@ export async function updateHrRequestByManager(params: {
     payload: nextPayload,
     excludeRequestId: params.requestId,
   })
+  await assertNoDuplicateReceipt({
+    employeeId: current.employeeId,
+    kind: nextKind,
+    payload: nextPayload,
+    excludeRequestId: params.requestId,
+  })
 
   const cleanUpdates = removeUndefined(params.updates as any)
   await updateDoc(ref, {
@@ -885,6 +919,12 @@ export async function decideHrRequest(params: {
   if (current.status !== "pending") throw new Error("Cererea a fost deja soluționată.")
   if (params.status === "approved") {
     await assertNoActiveRequestOverlap({
+      employeeId: current.employeeId,
+      kind: current.kind,
+      payload: current.payload,
+      excludeRequestId: params.requestId,
+    })
+    await assertNoDuplicateReceipt({
       employeeId: current.employeeId,
       kind: current.kind,
       payload: current.payload,

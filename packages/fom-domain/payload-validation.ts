@@ -10,6 +10,7 @@ import {
   validateReportSignatures,
 } from "./validation";
 import { validateHrRequestPayload } from "./hr-validation";
+import { RECEIPT_PHOTO_PENDING } from "./receipts";
 import type { HrRequestKind, HrRequestPayload } from "./hr";
 const object = (value: unknown): value is Record<string, any> =>
   !!value && typeof value === "object" && !Array.isArray(value);
@@ -181,10 +182,13 @@ export function assertPayload(command: Command): void {
   }
 }
 
-/** Offline medical drafts have a local file; its authorized URL is resolved before sending. */
+/**
+ * A request with a local file (the medical document of a CM, the photo of a BON):
+ * its authorized URL is resolved by the upload, just before sending.
+ */
 export function requestCreateDraft(
   value: unknown,
-  hasMedicalFile = false,
+  hasFile = false,
 ): RequestCreateInput {
   check(
     object(value) &&
@@ -195,9 +199,11 @@ export function requestCreateDraft(
     "Cerere invalidă.",
   );
   const forValidation =
-    value.kind === "CM" && hasMedicalFile
+    value.kind === "CM" && hasFile
       ? { ...value.payload, medicalDocumentUrl: "pending-upload" }
-      : value.payload;
+      : value.kind === "BON" && hasFile
+        ? { ...value.payload, receiptPhotoUrl: RECEIPT_PHOTO_PENDING }
+        : value.payload;
   const error = validateHrRequestPayload(
     value.kind,
     forValidation as HrRequestPayload,

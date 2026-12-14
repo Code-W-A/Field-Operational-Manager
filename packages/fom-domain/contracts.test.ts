@@ -320,6 +320,57 @@ test("offline medical draft is distinct from server-ready request", () => {
     "2026-12-01",
   );
 });
+test("receipt (BON) requests: one validated request per receipt, photo resolved by the upload", () => {
+  const receipt = {
+    kind: "BON",
+    sectorId: "department",
+    payload: {
+      kind: "BON",
+      date: "2026-12-03",
+      receiptNumber: "0045",
+      amount: 45.5,
+      reason: "Cabluri pentru instalare",
+    },
+  };
+  // The phone validates the draft before the photo is uploaded…
+  assert.deepEqual(requestCreateDraft(receipt, true), receipt);
+  assert.throws(() => requestCreateDraft(receipt), /Fotografiază bonul/);
+  // …and the server-ready command must carry the uploaded photo.
+  assert.throws(() => assertCommand(command("request.create", receipt)));
+  const ready = {
+    ...receipt,
+    payload: { ...receipt.payload, receiptPhotoUrl: "https://storage.example/bon.jpg" },
+  };
+  assert.doesNotThrow(() => assertCommand(command("request.create", ready)));
+  assert.doesNotThrow(() =>
+    assertCommand({ ...command("request.create", ready), contractVersion: FOM_CONTRACT_VERSION }),
+  );
+  for (const [patch, message] of [
+    [{ amount: 45.505 }, /două zecimale/],
+    [{ amount: "45,50" }, /două zecimale/],
+    [{ amount: 0 }, /două zecimale/],
+    [{ amount: 100000.01 }, /cel mult/],
+    [{ receiptNumber: "  " }, /numărul bonului/],
+    [{ reason: "" }, /motivul achiziției/],
+    [{ date: "2026-02-30" }, /data bonului/],
+    [{ date: "2999-01-01" }, /viitor/],
+  ] as const) {
+    assert.throws(
+      () => assertCommand(command("request.create", { ...ready, payload: { ...ready.payload, ...patch } })),
+      message,
+    );
+  }
+  // A kind mismatch between request and payload is still refused.
+  assert.throws(() =>
+    assertCommand(command("request.create", { ...ready, kind: "CO" })),
+  );
+  // Lists (old and new) read the receipt date as the request period.
+  assert.equal(requestPeriod({ payload: ready.payload as any }).start, "2026-12-03");
+  assert.equal(requestPeriod({ payload: ready.payload as any }).end, "");
+  // Reads are lenient: a bundle with a receipt request still loads.
+  const bundle = { ...emptyBundle(), requests: [{ id: "r1", kind: "BON", status: "pending", payload: ready.payload }] };
+  assert.doesNotThrow(() => readBootstrap({ projectId: "p", bundle }, "p"));
+});
 test("timestamp adapters support existing SDK/numeric/JSON values without changing stored fields", () => {
   const ms = Date.parse("2026-10-07T10:00:00Z");
   assert.equal(timestampMillis(ms), ms);

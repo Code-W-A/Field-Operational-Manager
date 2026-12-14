@@ -41,6 +41,16 @@ function target(form: FormData) {
 /** Both issuing and consuming a permit require live assignment and an editable target. */
 export async function assertPhotoTarget(a: Actor, form: FormData) {
   const t = target(form);
+  if (t.purpose === "receipt") {
+    // A receipt photo belongs to the technician's own HR request, not to a ticket.
+    if (t.workId || t.sheetId || t.equipmentId) invalid();
+    const employees = await adminDb
+      .collection("hrEmployees")
+      .where("userUid", "==", a.uid)
+      .get();
+    if (employees.size !== 1) invalid("Asociere HR necesară.", 403);
+    return t;
+  }
   if (
     !["photo", "installation"].includes(t.purpose) ||
     !/^[\w-]{1,160}$/.test(t.workId)

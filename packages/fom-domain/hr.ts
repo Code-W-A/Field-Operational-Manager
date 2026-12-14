@@ -121,7 +121,8 @@ export type HrRequestKind =
   | "IN" // invoire
   | "DEL" // delegatie
   | "CORRECT_HOURS" // corectare ore
-  | "ADD_OVERTIME"; // ore suplimentare
+  | "ADD_OVERTIME" // ore suplimentare
+  | "BON"; // bon de decontat (o cerere per bon)
 
 export type HrRequestPayload =
   | {
@@ -169,6 +170,22 @@ export type HrRequestPayload =
       /** HH:mm, opțional. Lipsește la documentele create înainte de interval. */
       endTime?: string;
       reason?: string;
+    }
+  | {
+      kind: "BON";
+      /** Data bonului, yyyy-mm-dd (după ea se face lista lunară). */
+      date: string;
+      /** Numărul de pe bon, așa cum l-a scris salariatul. */
+      receiptNumber: string;
+      /** Valoarea în lei, cel mult 2 zecimale. */
+      amount: number;
+      /** Motivul achiziției (obligatoriu la bonuri). */
+      reason: string;
+      /** Fotografia bonului: URL de descărcare din Storage. */
+      receiptPhotoUrl: string;
+      receiptPhotoName?: string;
+      /** Calea din Storage, când o cunoaște serverul. */
+      receiptPhotoPath?: string;
     };
 
 export type HrRequest<TTimestamp = number> = {

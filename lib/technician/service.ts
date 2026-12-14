@@ -50,6 +50,7 @@ import { installationService } from "@/lib/installations/service";
 import { resolveDocumentClientSnapshot } from "@/lib/work-documents/document-client-snapshot";
 import { resolveTicketLocation } from "@/firebase-functions/src/client-ticket-sync";
 import { validateHrRequestCreateInput } from "@/lib/hr/request-validation";
+import { duplicateReceiptMessage, findDuplicateReceipt } from "@/packages/fom-domain/receipts";
 import { isValidOvertimeDuration, overtimeIntervalError } from "@/lib/hr/overtime-duration";
 import { buildAttendanceTimesheetCell } from "@/lib/attendance/sync-timesheet-merge";
 import { buildAttendanceEntriesFromSessions } from "@/lib/attendance/sync-timesheet-entries";
@@ -1228,6 +1229,33 @@ export function technicianService(db: Firestore) {
         403,
       );
     }
+    if (req.kind === "BON") {
+      // Like the medical document: only a photo this technician uploaded as a receipt.
+      const files = await tx.get(
+        db
+          .collection("mobileFiles")
+          .where("uploadedBy", "==", a.uid)
+          .where("purpose", "==", "receipt")
+          .where("url", "==", String(req.payload.receiptPhotoUrl || "")),
+      );
+      check(
+        files.size === 1 && files.docs[0].data().status === "ready",
+        "Fotografia bonului nu este autorizată. Fotografiază bonul din nou.",
+        403,
+      );
+      const photo = files.docs[0].data();
+      // Only the receipt fields are stored, normalized (2 decimals, trimmed text).
+      req.payload = {
+        kind: "BON",
+        date: String(req.payload.date),
+        receiptNumber: String(req.payload.receiptNumber ?? "").trim(),
+        amount: Math.round(Number(req.payload.amount) * 100) / 100,
+        reason: String(req.payload.reason ?? "").trim(),
+        receiptPhotoUrl: String(photo.url),
+        receiptPhotoName: String(photo.name || photo.fileName || "bon.jpg").slice(0, 200),
+        receiptPhotoPath: String(photo.path || ""),
+      };
+    }
     if (req.kind === "CORRECT_HOURS") {
       const valid = (v: any) => /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(v);
       check(
@@ -1275,10 +1303,14 @@ export function technicianService(db: Firestore) {
         "Există deja o cerere în acest interval.",
         409,
       );
+    const requestId = `mobile_${a.uid}_${c.mutationId}`;
+    if (req.kind === "BON") {
+      const duplicate = findDuplicateReceipt(rows(existing), req.payload, requestId);
+      check(!duplicate, duplicateReceiptMessage(req.payload, duplicate), 409);
+    }
     const counterRef = db.collection("hrCounters").doc("leaveRequestSerial"),
       counter = await tx.get(counterRef),
       number = (counter.data()?.last || 0) + 1;
-    const requestId = `mobile_${a.uid}_${c.mutationId}`;
     tx.set(counterRef, { last: number }, { merge: true });
     tx.set(db.collection("hrRequests").doc(requestId), {
       ...req,
