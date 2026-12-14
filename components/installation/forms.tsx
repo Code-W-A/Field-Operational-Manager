@@ -2,7 +2,8 @@
 import { RemoteSignatureRequest } from "@/components/remote-signatures/request";
 
 import { useEffect, useRef, useState } from "react";
-import { Loader2 } from "lucide-react";
+import { ExternalLink, Loader2 } from "lucide-react";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -883,15 +884,21 @@ function PhotoGallery({
   ) => Promise<void>;
   onSheet: (sheet: InstallationSheet) => void;
 }) {
+  const [opened, setOpened] = useState<InstallationSheet["photos"][number] | null>(null);
+  const photoUrl = (photoId: string) =>
+    `${installationApi(workId)}/photos?sheetId=${encodeURIComponent(sheet.id)}&photoId=${encodeURIComponent(photoId)}`;
   return sheet.photos.length ? (
     <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
       {sheet.photos.map((p) => (
         <div key={p.id} className="overflow-hidden rounded-lg border">
-          <img
-            className="aspect-video w-full object-cover"
-            alt={p.name}
-            src={`${installationApi(workId)}/photos?sheetId=${encodeURIComponent(sheet.id)}&photoId=${encodeURIComponent(p.id)}`}
-          />
+          <button
+            type="button"
+            className="block w-full cursor-zoom-in focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            aria-label={`Mărește fotografia ${p.name}`}
+            onClick={() => setOpened(p)}
+          >
+            <img className="aspect-video w-full object-cover" alt={p.name} src={photoUrl(p.id)} />
+          </button>
           <div className="p-2">
             <p className="truncate text-xs text-muted-foreground">{p.name}</p>
             {editable && (
@@ -917,6 +924,27 @@ function PhotoGallery({
           </div>
         </div>
       ))}
+      <Dialog open={!!opened} onOpenChange={(open) => !open && setOpened(null)}>
+        <DialogContent className="max-h-[95vh] max-w-5xl overflow-auto">
+          <DialogTitle className="truncate pr-8 text-sm font-medium">{opened?.name}</DialogTitle>
+          <DialogDescription className="sr-only">Fotografie din fișa de montaj, mărită.</DialogDescription>
+          {opened && (
+            <>
+              <img
+                className="mx-auto max-h-[78vh] max-w-full rounded-lg object-contain"
+                alt={opened.name}
+                src={photoUrl(opened.id)}
+              />
+              <Button asChild variant="outline" size="sm" className="mx-auto">
+                <a href={photoUrl(opened.id)} target="_blank" rel="noopener noreferrer">
+                  <ExternalLink className="mr-2 h-4 w-4" />
+                  Deschide în tab nou
+                </a>
+              </Button>
+            </>
+          )}
+        </DialogContent>
+      </Dialog>
     </div>
   ) : (
     <p className="rounded-lg border border-dashed p-4 text-center text-sm text-muted-foreground">
