@@ -22,6 +22,16 @@ import { uploadFile } from "@/lib/firebase/storage"
 import { TimeSelector } from "@/components/time-selector"
 import { formatOvertimeDuration, overtimeHoursFromInterval } from "@/lib/hr/overtime-duration"
 import { validateHrRequestPayload, validateMedicalDocumentFile } from "@/lib/hr/request-validation"
+import { prepareUploadPhoto } from "@/lib/technician/upload-photo"
+import {
+  RECEIPT_NUMBER_MAX_LENGTH,
+  RECEIPT_PHOTO_PENDING,
+  duplicateReceiptMessage,
+  findDuplicateReceipt,
+  formatLei,
+  parseLeiAmount,
+  receiptToday,
+} from "@/packages/fom-domain/receipts"
 
 const BLOCKED_OVERLAP_KINDS: HrRequestKind[] = ["CO", "CFP", "CM", "DEL", "IN"]
 
@@ -85,6 +95,13 @@ export function CreateHrRequestDialog({
   const [clientName, setClientName] = useState("")
   const [medicalDocumentFile, setMedicalDocumentFile] = useState<File | null>(null)
 
+  // Bon de decontat (data bonului folosește `date`)
+  const [receiptNumber, setReceiptNumber] = useState("")
+  const [receiptAmount, setReceiptAmount] = useState("")
+  const [receiptPhotoFile, setReceiptPhotoFile] = useState<File | null>(null)
+  const [receiptPhotoInputKey, setReceiptPhotoInputKey] = useState(0)
+  const parsedReceiptAmount = useMemo(() => parseLeiAmount(receiptAmount), [receiptAmount])
+
   // Invoire / single date
   const [date, setDate] = useState("")
   const [startTime, setStartTime] = useState("08:00")
@@ -106,6 +123,10 @@ export function CreateHrRequestDialog({
   useEffect(() => {
     if (!travelOrderAllowed && kind === "DEL") setKind("CO")
   }, [travelOrderAllowed, kind])
+  useEffect(() => {
+    // Bonurile se trec de obicei în ziua cumpărării.
+    if (kind === "BON") setDate((current) => current || receiptToday())
+  }, [kind])
   useEffect(() => {
     const unsub = subscribeDepartments({
       onChange: setDepartments,
@@ -160,6 +181,8 @@ export function CreateHrRequestDialog({
     if (kind === "IN") return !!date && !!startTime && !!endTime
     if (kind === "CORRECT_HOURS") return !!date && entries.some((e) => e.start && e.end)
     if (kind === "ADD_OVERTIME") return !!date && overtimeHours !== null
+    if (kind === "BON")
+      return !!date && !!receiptNumber.trim() && parsedReceiptAmount !== null && !!reason.trim() && !!receiptPhotoFile
     return false
   }, [
     sectorId,
@@ -174,6 +197,10 @@ export function CreateHrRequestDialog({
     entries,
     overtimeHours,
     medicalDocumentFile,
+    receiptNumber,
+    parsedReceiptAmount,
+    reason,
+    receiptPhotoFile,
   ])
 
   const overlapHint = useMemo(() => {
@@ -208,6 +235,10 @@ export function CreateHrRequestDialog({
     setEndDate("")
     setClientName("")
     setMedicalDocumentFile(null)
+    setReceiptNumber("")
+    setReceiptAmount("")
+    setReceiptPhotoFile(null)
+    setReceiptPhotoInputKey((key) => key + 1)
     setDate("")
     setStartTime("08:00")
     setEndTime("16:00")
@@ -273,6 +304,40 @@ export function CreateHrRequestDialog({
       } else if (kind === "IN") {
         if (!date || !startTime || !endTime) throw new Error("Completează data și intervalul.")
         payload = { kind, date, startTime, endTime, reason: reason.trim() || undefined }
+      } else if (kind === "BON") {
+        if (parsedReceiptAmount === null) {
+          throw new Error("Valoarea bonului trebuie să fie mai mare decât zero, cu cel mult două zecimale (ex. 45,50).")
+        }
+        if (!receiptPhotoFile) throw new Error("Fotografiază bonul.")
+        if (!receiptPhotoFile.type.startsWith("image/")) throw new Error("Fotografia bonului trebuie să fie o imagine JPEG sau PNG.")
+        const receipt = {
+          kind: "BON" as const,
+          date,
+          receiptNumber: receiptNumber.trim(),
+          amount: parsedReceiptAmount,
+          reason: reason.trim(),
+        }
+        // Câmpurile și duplicatul se verifică înainte de încărcarea fotografiei.
+        const receiptError = validateHrRequestPayload(kind, { ...receipt, receiptPhotoUrl: RECEIPT_PHOTO_PENDING })
+        if (receiptError) throw new Error(receiptError)
+        const duplicate = findDuplicateReceipt(existingRequests, receipt)
+        if (duplicate) throw new Error(duplicateReceiptMessage(receipt, duplicate))
+        submittingRef.current = true
+        setSubmitting(true)
+        let uploaded: { url: string; fileName?: string; path?: string }
+        if (userData?.role === "tehnician") {
+          uploaded = await technicianFile(receiptPhotoFile, "", "receipt")
+        } else {
+          const photo = await prepareUploadPhoto(receiptPhotoFile)
+          const path = `hr/requests/bon/${employee.id}/${Date.now()}_${photo.name.replace(/[^\w.-]+/g, "_")}`
+          uploaded = { ...(await uploadFile(photo, path)), path }
+        }
+        payload = {
+          ...receipt,
+          receiptPhotoUrl: uploaded.url,
+          receiptPhotoName: uploaded.fileName || receiptPhotoFile.name,
+          receiptPhotoPath: uploaded.path,
+        }
       } else if (kind === "CORRECT_HOURS") {
         if (!date) throw new Error("Completează data.")
         payload = {
@@ -393,6 +458,7 @@ export function CreateHrRequestDialog({
                       ...(travelOrderAllowed ? (["DEL"] as const) : []),
                       "CORRECT_HOURS",
                       "ADD_OVERTIME",
+                      "BON",
                     ] as HrRequestKind[]
                   ).map((k) => (
                     <SelectItem key={k} value={k}>
@@ -589,9 +655,64 @@ export function CreateHrRequestDialog({
             </div>
           )}
 
+          {kind === "BON" && (
+            <div className="space-y-4">
+              <div className="grid gap-4 md:grid-cols-3">
+                <div className="grid gap-2">
+                  <Label htmlFor="bon-number">Nr. bon *</Label>
+                  <Input
+                    id="bon-number"
+                    value={receiptNumber}
+                    onChange={(e) => setReceiptNumber(e.target.value)}
+                    maxLength={RECEIPT_NUMBER_MAX_LENGTH}
+                    placeholder="Ex: 4567"
+                  />
+                </div>
+                <div className="grid gap-2">
+                  <Label htmlFor="bon-date">Data bonului *</Label>
+                  <DateInput id="bon-date" value={date} onChange={setDate} max={receiptToday()} />
+                </div>
+                <div className="grid gap-2">
+                  <Label htmlFor="bon-amount">Valoare (lei) *</Label>
+                  <Input
+                    id="bon-amount"
+                    inputMode="decimal"
+                    value={receiptAmount}
+                    onChange={(e) => setReceiptAmount(e.target.value)}
+                    placeholder="Ex: 45,50"
+                  />
+                  {receiptAmount.trim() && parsedReceiptAmount === null ? (
+                    <p className="text-xs text-destructive">Scrie suma cu virgulă și cel mult două zecimale, ex. 45,50.</p>
+                  ) : parsedReceiptAmount !== null ? (
+                    <p className="text-xs text-muted-foreground">{formatLei(parsedReceiptAmount)}</p>
+                  ) : null}
+                </div>
+              </div>
+              <div className="grid gap-2">
+                <Label htmlFor="bon-photo">Fotografia bonului *</Label>
+                <Input
+                  key={receiptPhotoInputKey}
+                  id="bon-photo"
+                  type="file"
+                  accept="image/jpeg,image/png,image/*"
+                  onChange={(e) => setReceiptPhotoFile(e.target.files?.[0] || null)}
+                />
+                <p className="text-xs text-muted-foreground">
+                  Fotografiază bonul întreg, să se vadă numărul, data și suma.
+                </p>
+              </div>
+            </div>
+          )}
+
           <div className="grid gap-2">
-            <Label>Motiv (opțional)</Label>
-            <Textarea value={reason} onChange={(e) => setReason(e.target.value)} rows={3} placeholder="Ex: motiv scurt..." />
+            <Label htmlFor="hr-request-reason">{kind === "BON" ? "Motivul achiziției *" : "Motiv (opțional)"}</Label>
+            <Textarea
+              id="hr-request-reason"
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+              rows={3}
+              placeholder={kind === "BON" ? "Ex: motorină pentru deplasarea la client" : "Ex: motiv scurt..."}
+            />
           </div>
 
           {overlapHint ? (

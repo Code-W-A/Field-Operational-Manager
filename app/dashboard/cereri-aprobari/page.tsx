@@ -12,13 +12,14 @@ import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Textarea } from "@/components/ui/textarea"
 import { Spinner } from "@/components/ui/spinner"
-import { ClipboardList, Pencil, Download, ExternalLink, Trash2 } from "lucide-react"
+import { ClipboardList, Pencil, Download, ExternalLink, Trash2, Receipt } from "lucide-react"
 import { useAuth } from "@/contexts/AuthContext"
 import type { HrRequest, HrRequestKind, HrRequestPayload, HrRequestStatus } from "@/lib/hr/types"
 import {
   decideHrRequest,
   deletePendingHrRequest,
   subscribeDepartments,
+  subscribeHrRequestsForEmployee,
   subscribeHrRequestsForViewer,
   syncHrRequestToTimesheets,
   updateHrRequestByManager,
@@ -42,6 +43,15 @@ import {
   overtimePartsFromHours,
 } from "@/lib/hr/overtime-duration"
 import { validateHrRequestPayload } from "@/lib/hr/request-validation"
+import { ReceiptListPanel } from "@/components/hr/receipt-list-panel"
+import {
+  RECEIPT_NUMBER_MAX_LENGTH,
+  formatLei,
+  formatLeiNumber,
+  formatReceiptDate,
+  isValidReceiptAmount,
+  parseLeiAmount,
+} from "@/packages/fom-domain/receipts"
 
 function canEditPayload(kind: HrRequestKind) {
   // for now allow editing payload fields for all kinds
@@ -73,6 +83,10 @@ export default function CereriAprobariPage() {
   const [editOriginalPayload, setEditOriginalPayload] = useState<HrRequestPayload | null>(null)
   const [saving, setSaving] = useState(false)
   const [savingAction, setSavingAction] = useState<"approve" | "reject" | "edit" | "delete" | null>(null)
+  const [editAmountText, setEditAmountText] = useState("")
+  const [receiptListOpen, setReceiptListOpen] = useState(false)
+  const [receiptEmployeeId, setReceiptEmployeeId] = useState("")
+  const [receiptEmployeeRequests, setReceiptEmployeeRequests] = useState<HrRequest[]>([])
 
   useEffect(() => {
     if (!user?.uid) return
@@ -105,6 +119,37 @@ export default function CereriAprobariPage() {
       .map(([id, name]) => ({ id, name }))
       .sort((a, b) => a.name.localeCompare(b.name, "ro"))
   }, [requests])
+
+  // Bonurile nu intră în condică: aprobarea sau editarea lor nu sincronizează pontajul.
+  const syncsTimesheet = (kind: HrRequestKind) => kind !== "BON"
+
+  const receiptEmployeeOptions = useMemo(
+    () => employeeOptions.filter((employee) => requests.some((r) => r.kind === "BON" && r.employeeId === employee.id)),
+    [employeeOptions, requests],
+  )
+
+  useEffect(() => {
+    // Lista bonurilor se face din toate cererile salariatului, ca PDF-ul scos de el din telefon.
+    if (!receiptListOpen || !receiptEmployeeId) {
+      setReceiptEmployeeRequests([])
+      return
+    }
+    const unsub = subscribeHrRequestsForEmployee({
+      employeeId: receiptEmployeeId,
+      onChange: setReceiptEmployeeRequests,
+      onError: () => setReceiptEmployeeRequests([]),
+    })
+    return () => unsub()
+  }, [receiptListOpen, receiptEmployeeId])
+
+  const openReceiptList = () => {
+    const preferred =
+      filterEmployeeId !== HR_APPROVAL_FILTER_ALL && receiptEmployeeOptions.some((e) => e.id === filterEmployeeId)
+        ? filterEmployeeId
+        : receiptEmployeeOptions[0]?.id || ""
+    setReceiptEmployeeId(preferred)
+    setReceiptListOpen(true)
+  }
 
   const filtersAreDefault =
     filterKind === HR_APPROVAL_FILTER_ALL &&
@@ -144,7 +189,7 @@ export default function CereriAprobariPage() {
       setSavingAction("approve")
       await decideHrRequest({ requestId: selected.id, status: "approved", decidedByUid: user.uid })
       // Sync to condică (hrTimesheets) so it's visible immediately when opening condica.
-      try {
+      if (syncsTimesheet(selected.kind)) try {
         const res = await syncHrRequestToTimesheets({
           requestId: selected.id,
           employeeId: selected.employeeId,
@@ -206,29 +251,45 @@ export default function CereriAprobariPage() {
     const cloned = clonePayload(selected.payload)
     setEditOriginalPayload(cloned)
     setEditPayload(clonePayload(cloned))
+    setEditAmountText(
+      cloned.kind === "BON" && isValidReceiptAmount(cloned.amount) ? formatLeiNumber(cloned.amount) : "",
+    )
     setEditOpen(true)
   }
 
   const saveEdit = async () => {
     if (!user?.uid || !selected || !editPayload) return
     try {
-      const validationError = validateHrRequestPayload(selected.kind, editPayload)
+      let payload = editPayload
+      if (payload.kind === "BON") {
+        const amount = parseLeiAmount(editAmountText)
+        if (amount === null) {
+          throw new Error("Valoarea bonului trebuie să fie mai mare decât zero, cu cel mult două zecimale (ex. 45,50).")
+        }
+        payload = {
+          ...payload,
+          amount,
+          receiptNumber: String(payload.receiptNumber ?? "").trim(),
+          reason: String(payload.reason ?? "").trim(),
+        }
+      }
+      const validationError = validateHrRequestPayload(selected.kind, payload)
       if (validationError) throw new Error(validationError)
       setSaving(true)
       setSavingAction("edit")
       await updateHrRequestByManager({
         requestId: selected.id,
         managerUid: user.uid,
-        updates: { payload: editPayload },
+        updates: { payload },
       })
       // If request is already approved, also sync the updated payload to condică.
-      if (selected.status === "approved") {
+      if (selected.status === "approved" && syncsTimesheet(selected.kind)) {
         try {
           const res = await syncHrRequestToTimesheets({
             requestId: selected.id,
             employeeId: selected.employeeId,
             kind: selected.kind,
-            payload: editPayload,
+            payload,
             oldPayload: editOriginalPayload ?? selected.payload,
             overwriteConflicts: true,
           })
@@ -287,6 +348,14 @@ export default function CereriAprobariPage() {
           </span>
         }
         text="Aprobă/respinge/editează cererile primite de la tehnicieni (în funcție de sectoarele alocate)."
+        headerAction={
+          receiptEmployeeOptions.length ? (
+            <Button size="sm" variant="outline" onClick={openReceiptList}>
+              <Receipt className="h-4 w-4 mr-1" />
+              Listă bonuri (PDF)
+            </Button>
+          ) : null
+        }
       />
 
       <Card className="shadow-sm">
@@ -437,10 +506,29 @@ export default function CereriAprobariPage() {
                   <span className="text-muted-foreground">Tip:</span>{" "}
                   <span className="font-semibold">{hrRequestKindLabel(selected.kind)}</span>
                 </div>
-                <div className="text-sm mt-1">
-                  <span className="text-muted-foreground">Perioadă/zi:</span>{" "}
-                  <span className="font-semibold">{hrRequestDateLabel(selected)}</span>
-                </div>
+                {selected.payload.kind === "BON" ? (
+                  <>
+                    <div className="text-sm mt-1">
+                      <span className="text-muted-foreground">Nr. bon:</span>{" "}
+                      <span className="font-semibold">{selected.payload.receiptNumber || "—"}</span>
+                    </div>
+                    <div className="text-sm mt-1">
+                      <span className="text-muted-foreground">Data bonului:</span>{" "}
+                      <span className="font-semibold">{formatReceiptDate(selected.payload.date)}</span>
+                    </div>
+                    <div className="text-sm mt-1">
+                      <span className="text-muted-foreground">Valoare:</span>{" "}
+                      <span className="font-semibold">
+                        {isValidReceiptAmount(selected.payload.amount) ? formatLei(selected.payload.amount) : "—"}
+                      </span>
+                    </div>
+                  </>
+                ) : (
+                  <div className="text-sm mt-1">
+                    <span className="text-muted-foreground">Perioadă/zi:</span>{" "}
+                    <span className="font-semibold">{hrRequestDateLabel(selected)}</span>
+                  </div>
+                )}
                 <div className="text-sm mt-1">
                   <span className="text-muted-foreground">Departament:</span>{" "}
                   <span className="font-semibold">
@@ -470,8 +558,36 @@ export default function CereriAprobariPage() {
 
               {"reason" in (selected.payload as any) && (selected.payload as any).reason ? (
                 <div className="rounded-lg border p-3">
-                  <div className="text-xs text-muted-foreground">Motiv</div>
+                  <div className="text-xs text-muted-foreground">
+                    {selected.kind === "BON" ? "Motivul achiziției" : "Motiv"}
+                  </div>
                   <div className="text-sm">{String((selected.payload as any).reason)}</div>
+                </div>
+              ) : null}
+
+              {selected.payload.kind === "BON" ? (
+                <div className="rounded-lg border p-3" data-testid="hr-receipt-photo">
+                  <div className="text-xs text-muted-foreground mb-2">Fotografia bonului</div>
+                  {String(selected.payload.receiptPhotoUrl || "").trim() ? (
+                    <div className="space-y-2">
+                      <a href={selected.payload.receiptPhotoUrl} target="_blank" rel="noopener noreferrer">
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src={selected.payload.receiptPhotoUrl}
+                          alt={`Bonul nr. ${selected.payload.receiptNumber || ""}`}
+                          className="max-h-80 w-auto rounded border bg-muted/20 object-contain"
+                        />
+                      </a>
+                      <Button asChild variant="outline" size="sm">
+                        <a href={selected.payload.receiptPhotoUrl} target="_blank" rel="noopener noreferrer">
+                          <ExternalLink className="h-4 w-4 mr-2" />
+                          Deschide fotografia
+                        </a>
+                      </Button>
+                    </div>
+                  ) : (
+                    <div className="text-sm text-destructive">Lipsește fotografia bonului.</div>
+                  )}
                 </div>
               ) : null}
 
@@ -768,8 +884,44 @@ export default function CereriAprobariPage() {
                 )
               ) : null}
 
+              {selected.kind === "BON" && editPayload.kind === "BON" ? (
+                <div className="grid gap-4 md:grid-cols-3">
+                  <div className="grid gap-2">
+                    <Label htmlFor="edit-bon-number">Nr. bon</Label>
+                    <Input
+                      id="edit-bon-number"
+                      value={editPayload.receiptNumber}
+                      maxLength={RECEIPT_NUMBER_MAX_LENGTH}
+                      onChange={(e) => setEditPayload({ ...editPayload, receiptNumber: e.target.value })}
+                    />
+                  </div>
+                  <div className="grid gap-2">
+                    <Label htmlFor="edit-bon-date">Data bonului</Label>
+                    <Input
+                      id="edit-bon-date"
+                      type="date"
+                      value={editPayload.date}
+                      onChange={(e) => setEditPayload({ ...editPayload, date: e.target.value })}
+                    />
+                  </div>
+                  <div className="grid gap-2">
+                    <Label htmlFor="edit-bon-amount">Valoare (lei)</Label>
+                    <Input
+                      id="edit-bon-amount"
+                      inputMode="decimal"
+                      value={editAmountText}
+                      onChange={(e) => setEditAmountText(e.target.value)}
+                      placeholder="Ex: 45,50"
+                    />
+                    {editAmountText.trim() && parseLeiAmount(editAmountText) === null ? (
+                      <p className="text-xs text-destructive">Scrie suma cu virgulă și cel mult două zecimale, ex. 45,50.</p>
+                    ) : null}
+                  </div>
+                </div>
+              ) : null}
+
               <div className="grid gap-2">
-                <Label>Motiv (opțional)</Label>
+                <Label>{selected.kind === "BON" ? "Motivul achiziției" : "Motiv (opțional)"}</Label>
                 <Textarea
                   value={(editPayload as any).reason ?? ""}
                   onChange={(e) => setEditPayload({ ...(editPayload as any), reason: e.target.value } as any)}
@@ -792,6 +944,47 @@ export default function CereriAprobariPage() {
               ) : (
                 "Salvează"
               )}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={receiptListOpen} onOpenChange={setReceiptListOpen}>
+        <DialogContent className="max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>Lista bonurilor de decontat</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-4">
+            <div className="space-y-1.5">
+              <Label htmlFor="receipt-list-employee">Angajat</Label>
+              <Select value={receiptEmployeeId} onValueChange={setReceiptEmployeeId}>
+                <SelectTrigger id="receipt-list-employee" className="w-[280px]">
+                  <SelectValue placeholder="Alege angajatul" />
+                </SelectTrigger>
+                <SelectContent>
+                  {receiptEmployeeOptions.map((employee) => (
+                    <SelectItem key={employee.id} value={employee.id}>
+                      {employee.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            {receiptEmployeeId ? (
+              <ReceiptListPanel
+                key={receiptEmployeeId}
+                requests={receiptEmployeeRequests}
+                employeeName={receiptEmployeeOptions.find((e) => e.id === receiptEmployeeId)?.name || ""}
+                departmentsById={departmentsById}
+              />
+            ) : null}
+            <p className="text-xs text-muted-foreground">
+              PDF-ul conține toate bonurile angajatului din luna aleasă, cu statusul lor, și totalul aprobat de decontat.
+            </p>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setReceiptListOpen(false)}>
+              Închide
             </Button>
           </DialogFooter>
         </DialogContent>

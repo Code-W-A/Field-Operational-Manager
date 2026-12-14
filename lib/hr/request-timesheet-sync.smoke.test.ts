@@ -28,3 +28,17 @@ test("smoke: approved overtime request becomes visible in the same condica cell 
   assert.equal(visibleCell.entries?.some((e) => e.project === "Ore suplimentare" && e.sourceRequestId === "req-ban-overtime"), true)
   assert.equal(visibleCell.hours, 10.5)
 })
+
+test("smoke: an approved receipt (BON) never touches the condica", () => {
+  const payload = {
+    kind: "BON",
+    date: "2026-12-03",
+    receiptNumber: "4567",
+    amount: 45.5,
+    reason: "Motorină",
+    receiptPhotoUrl: "https://example.invalid/bon.jpg",
+  }
+  assert.deepEqual(daysByMonthFromRequest("BON", payload), {})
+  const existing: TimesheetCell = { code: "WORK", entries: [{ start: "08:00", end: "16:30", project: "Pontaj" }], hours: 8.5 }
+  assert.equal(buildTimesheetCellForHrRequest({ requestId: "req-bon", kind: "BON", payload, existing }), null)
+})

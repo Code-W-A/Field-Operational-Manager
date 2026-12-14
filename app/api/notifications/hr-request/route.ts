@@ -10,6 +10,7 @@ import { formatRomanianDateDotsISO } from "@/lib/utils/date-utils"
 import { canGenerateHrRequestDocx } from "@/lib/hr/request-document-format"
 import { generateHrRequestPdfBuffer } from "@/lib/hr/request-pdf.server"
 import { generateHrRequestDocxBuffer } from "@/lib/hr/request-docx.server"
+import { formatLei, isValidReceiptAmount, receiptDetailLines } from "@/packages/fom-domain/receipts"
 import { RequireRoleError, requireVerifiedRole } from "@/lib/auth/require-role"
 import {
   HrNotificationRequestError,
@@ -167,6 +168,8 @@ function kindLabel(kind: string) {
       return "Corectare ore"
     case "ADD_OVERTIME":
       return "Ore suplimentare"
+    case "BON":
+      return "Bon de decontat"
     default:
       return String(kind)
   }
@@ -181,6 +184,14 @@ function statusLabel(status: string) {
 function requestDateLabel(req: any) {
   const p: any = req?.payload ?? {}
   const kind = String(req?.kind || "")
+  if (kind === "BON") {
+    const number = String(p?.receiptNumber ?? "").trim()
+    return [
+      formatRomanianDateDotsISO(p?.date) || String(p?.date || "—"),
+      number ? `Bon nr. ${number}` : "",
+      isValidReceiptAmount(p?.amount) ? formatLei(p.amount) : "",
+    ].filter(Boolean).join(" • ")
+  }
   if (p?.startDate && p?.endDate) return `${formatRomanianDateDotsISO(p.startDate)} → ${formatRomanianDateDotsISO(p.endDate)}`
   if (p?.date && p?.startTime && p?.endTime) return `${formatRomanianDateDotsISO(p.date)} • ${p.startTime}–${p.endTime}`
   if (kind === "ADD_OVERTIME" && p?.date) {
@@ -190,6 +201,15 @@ function requestDateLabel(req: any) {
   }
   if (p?.date) return formatRomanianDateDotsISO(p.date) || String(p.date)
   return "—"
+}
+
+/** Ce cere salariatul: perioada, iar la bon numărul, data, valoarea, motivul și fotografia. */
+function requestDetails(req: any): string {
+  if (String(req?.kind || "") !== "BON") return `Perioadă/zi: ${requestDateLabel(req)}\n`
+  const photo = String(req?.payload?.receiptPhotoUrl || "")
+  const lines = receiptDetailLines(req?.payload)
+  if (/^https:\/\//i.test(photo)) lines.push(`Fotografia bonului: ${photo}`)
+  return `${lines.join("\n")}\n`
 }
 
 function toMillis(value: any): number {
@@ -308,7 +328,8 @@ export async function POST(request: NextRequest) {
     const title = `${kindLabel(String(data.kind || ""))} • ${requestDateLabel(data)}`
     const employeeName = data.employeeName || data.employeeId || "—"
     const rejectReason = String(data.rejectionReason || "").trim()
-    const payloadReason = String((data.payload as any)?.reason || "").trim()
+    // La bon, motivul achiziției e deja în detaliile bonului.
+    const payloadReason = data.kind === "BON" ? "" : String((data.payload as any)?.reason || "").trim()
     const departmentName = await getDepartmentName(String(data.sectorId || ""))
     const departmentLabel = departmentName || "—"
     const baseUrl = buildBaseUrl(request)
@@ -469,7 +490,7 @@ export async function POST(request: NextRequest) {
               `Ai primit o cerere nouă.\n\n` +
               `Angajat: ${employeeName}\n` +
               `Tip: ${kindLabel(String(data.kind || ""))}\n` +
-              `Perioadă/zi: ${requestDateLabel(data)}\n` +
+              `${requestDetails(data)}` +
               `Departament: ${departmentLabel || "—"}\n\n` +
               `Deschide aplicația: ${approvalsUrl}\n`,
             attachments: finalAttachments,
@@ -490,7 +511,7 @@ export async function POST(request: NextRequest) {
           text:
             `Cererea ta a fost înregistrată și trimisă către șeful ierarhic.\n\n` +
             `Tip: ${kindLabel(String(data.kind || ""))}\n` +
-            `Perioadă/zi: ${requestDateLabel(data)}\n` +
+            `${requestDetails(data)}` +
             `Departament: ${departmentLabel || "—"}\n` +
             `Status: ${statusLabel(String(data.status || ""))}\n`,
           attachments: finalAttachments,
@@ -509,7 +530,7 @@ export async function POST(request: NextRequest) {
             text:
               `A fost creată o cerere pe numele tău.\n\n` +
               `Tip: ${kindLabel(String(data.kind || ""))}\n` +
-              `Perioadă/zi: ${requestDateLabel(data)}\n` +
+              `${requestDetails(data)}` +
               `Departament: ${departmentLabel || "—"}\n` +
               `Status: ${statusLabel(String(data.status || ""))}\n`,
             attachments: finalAttachments,
@@ -521,7 +542,7 @@ export async function POST(request: NextRequest) {
         `Statusul cererii a fost actualizat.\n\n` +
         `Angajat: ${employeeName}\n` +
         `Tip: ${kindLabel(String(data.kind || ""))}\n` +
-        `Perioadă/zi: ${requestDateLabel(data)}\n` +
+        `${requestDetails(data)}` +
         `Departament: ${departmentLabel || "—"}\n` +
         `Status: ${statusLabel(String(data.status || ""))}\n` +
         (rejectReason ? `Motiv refuz: ${rejectReason}\n` : "")
@@ -542,7 +563,7 @@ export async function POST(request: NextRequest) {
         `Cererea a fost modificată.\n\n` +
         `Angajat: ${employeeName}\n` +
         `Tip: ${kindLabel(String(data.kind || ""))}\n` +
-        `Perioadă/zi: ${requestDateLabel(data)}\n` +
+        `${requestDetails(data)}` +
         `Departament: ${departmentLabel || "—"}\n` +
         `Status: ${statusLabel(String(data.status || ""))}\n` +
         (payloadReason ? `Motiv: ${payloadReason}\n` : "")
@@ -568,7 +589,7 @@ export async function POST(request: NextRequest) {
             text:
               `A fost modificată o cerere pe numele tău.\n\n` +
               `Tip: ${kindLabel(String(data.kind || ""))}\n` +
-              `Perioadă/zi: ${requestDateLabel(data)}\n` +
+              `${requestDetails(data)}` +
               `Departament: ${departmentLabel || "—"}\n` +
               `Status: ${statusLabel(String(data.status || ""))}\n` +
               (payloadReason ? `Motiv: ${payloadReason}\n` : ""),

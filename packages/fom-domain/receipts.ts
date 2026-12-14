@@ -179,6 +179,17 @@ export function receiptSummary(payload: unknown): string {
   return parts.join(" · ");
 }
 
+/** Detaliile bonului, rând cu rând (e-mailuri, documente). */
+export function receiptDetailLines(payload: unknown): string[] {
+  const p = object(payload) ? payload : {};
+  return [
+    `Bon nr.: ${String(p.receiptNumber ?? "").trim() || "—"}`,
+    `Data bonului: ${formatReceiptDate(String(p.date ?? ""))}`,
+    `Valoare: ${isValidReceiptAmount(p.amount) ? formatLei(p.amount) : "—"}`,
+    `Motivul achiziției: ${String(p.reason ?? "").trim() || "—"}`,
+  ];
+}
+
 export function validateReceiptPayload(
   payload: Partial<ReceiptPayload> | null | undefined,
   today: string = receiptToday(),

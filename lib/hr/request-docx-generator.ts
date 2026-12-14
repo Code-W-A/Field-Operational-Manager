@@ -249,11 +249,14 @@ export async function generateHrRequestDOCXAsync(
   const templateFile = getHrRequestDocxTemplateFile(request.kind)
   const templatePath = templateFile ? `/docx/${templateFile}` : null
   if (!templatePath) {
-    // Fallback pentru tipuri fără template DOCX explicit.
-    toast({
-      title: "Template DOCX indisponibil",
-      description: `Pentru tipul „${hrRequestKindLabel(request.kind)}” se folosește fallback PDF.`,
-    })
+    // Fallback pentru tipuri fără template DOCX explicit. Bonul de decontat are doar PDF:
+    // acolo PDF-ul e formatul normal, nu un fallback.
+    if (request.kind !== "BON") {
+      toast({
+        title: "Template DOCX indisponibil",
+        description: `Pentru tipul „${hrRequestKindLabel(request.kind)}” se folosește fallback PDF.`,
+      })
+    }
     generateHrRequestPDF(request)
     return
   }

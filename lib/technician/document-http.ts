@@ -32,7 +32,7 @@ async function GET(request: NextRequest) {
           .collection("hrRequests")
           .where("employeeId", "==", employee.id)
           .get()
-      ).docs.map((d) => ({ ...(d.data() as Record<string, any>), id: d.id }));
+      ).docs.map((d): Record<string, any> => ({ ...d.data(), id: d.id }));
       const sectorIds = [
         ...new Set(
           requests

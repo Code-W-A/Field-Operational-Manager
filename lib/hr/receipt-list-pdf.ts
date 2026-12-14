@@ -90,7 +90,7 @@ function cellText(row: ReceiptRow, index: number, key: Column["key"]): string {
 
 export async function generateReceiptListPdf(
   input: ReceiptListPdfInput,
-): Promise<{ bytes: Uint8Array; filename: string; pages: number; rows: number }> {
+): Promise<{ bytes: Uint8Array<ArrayBuffer>; filename: string; pages: number; rows: number }> {
   const model = receiptListModel(input.requests, input.monthKey)
   const generatedAt = input.generatedAt ?? new Date()
   const generatedLabel = `${romanianWorkDate(generatedAt)} ${romanianWorkTime(generatedAt)}`.trim()

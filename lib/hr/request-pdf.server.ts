@@ -4,6 +4,7 @@ import { hrRequestKindLabel, hrRequestStatusLabel } from "@/lib/hr/hr-requests"
 import { formatOvertimeDuration } from "@/lib/hr/overtime-duration"
 import { formatRomanianDateDotsISO, formatRomanianDateTime } from "@/lib/utils/date-utils"
 import { ensurePdfFont } from "@/lib/pdf/font-loader"
+import { formatLei, formatReceiptDate, isValidReceiptAmount } from "@/packages/fom-domain/receipts"
 
 const COMPANY_NAME = "NRG Access Systems SRL"
 
@@ -54,15 +55,22 @@ export async function generateHrRequestPdfBuffer(
   const lines: string[] = []
   lines.push(`Angajat: ${request.employeeName || request.employeeId}`)
   lines.push(`Departament: ${opts?.departmentName || request.sectorId || "—"}`)
-  lines.push(`Perioadă/zi: ${requestDateLabelDots(request)}`)
+  const p: any = request.payload as any
+  if (request.kind === "BON") {
+    lines.push(`Data bonului: ${formatReceiptDate(String(p?.date ?? ""))}`)
+    lines.push(`Nr. bon: ${String(p?.receiptNumber ?? "").trim() || "—"}`)
+    lines.push(`Valoare: ${isValidReceiptAmount(p?.amount) ? formatLei(p.amount) : "—"}`)
+  } else {
+    lines.push(`Perioadă/zi: ${requestDateLabelDots(request)}`)
+  }
   if (request.kind === "ADD_OVERTIME") {
     const duration = formatOvertimeDuration((request.payload as any)?.overtimeHours)
     if (duration !== "—") lines.push(`Ore suplimentare: ${duration}`)
   }
   lines.push(`Status: ${hrRequestStatusLabel(request.status)}`)
 
-  const payloadReason = (request.payload as any)?.reason
-  if (payloadReason) lines.push(`Motiv: ${String(payloadReason)}`)
+  const payloadReason = p?.reason
+  if (payloadReason) lines.push(`${request.kind === "BON" ? "Motivul achiziției" : "Motiv"}: ${String(payloadReason)}`)
   if (request.status === "rejected" && request.rejectionReason) lines.push(`Motiv respingere: ${request.rejectionReason}`)
 
   const text = lines.join("\n")

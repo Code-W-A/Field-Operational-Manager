@@ -9,6 +9,7 @@ import {
   formatReceiptMonth,
   normalizeReceiptNumber,
   parseLeiAmount,
+  receiptDetailLines,
   receiptListModel,
   receiptMonthBounds,
   receiptMonths,
@@ -31,7 +32,7 @@ const receipt = (
   status,
   documentSerial: Number(id.replace(/\D/g, "")) || undefined,
   payload: {
-    kind: "BON",
+    kind: "BON" as const,
     date,
     receiptNumber: `N${id}`,
     amount,
@@ -168,4 +169,22 @@ test("the monthly list keeps only that month's receipts, in order, with exact to
   assert.equal(defaultReceiptMonth(requests, "2027-01-05"), "2026-12");
   assert.equal(defaultReceiptMonth([], "2027-01-05"), null);
   assert.deepEqual(receiptListModel(requests, "2026-10").totals.count, 0);
+});
+
+test("receipt details for e-mails and documents", () => {
+  assert.deepEqual(
+    receiptDetailLines({ receiptNumber: " 0045 ", date: "2026-12-03", amount: 1234.5, reason: " Motorină " }),
+    [
+      "Bon nr.: 0045",
+      "Data bonului: 03.12.2026",
+      "Valoare: 1.234,50 lei",
+      "Motivul achiziției: Motorină",
+    ],
+  );
+  assert.deepEqual(receiptDetailLines(null), [
+    "Bon nr.: —",
+    "Data bonului: —",
+    "Valoare: —",
+    "Motivul achiziției: —",
+  ]);
 });

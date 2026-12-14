@@ -6,6 +6,7 @@ import { db } from "@/lib/firebase/firebase"
 import { formatRomanianDateDots, formatRomanianDateDotsISO } from "@/lib/utils/date-utils"
 import { drawFooter as drawCommonFooter } from "@/lib/pdf/common"
 import { ensurePdfFont } from "@/lib/pdf/font-loader"
+import { formatLei, formatReceiptDate, isValidReceiptAmount } from "@/packages/fom-domain/receipts"
 
 const HR_COMPANY = {
   name: process.env.NEXT_PUBLIC_HR_COMPANY_NAME || "NRG Access Systems SRL",
@@ -454,6 +455,21 @@ export async function generateHrRequestPDFAsync(
     )
     y += 2
     y = writeParagraph(doc, `Motiv delegare: ${placeholders["motiv-delegare"]}.`, margin, y, contentWidth)
+  } else if (request.kind === "BON") {
+    const amount = isValidReceiptAmount(payload?.amount) ? formatLei(payload.amount) : "—"
+    y = writeParagraph(doc, `Nr. cerere: ${placeholders["nr-cerere"]}.`, margin, y, contentWidth)
+    y += 2
+    y = writeParagraph(
+      doc,
+      `Solicit decontarea bonului nr. ${safeText(payload?.receiptNumber)} din ${formatReceiptDate(String(payload?.date ?? ""))}, în valoare de ${amount}.`,
+      margin,
+      y,
+      contentWidth
+    )
+    y += 2
+    y = writeParagraph(doc, `Motivul achiziției: ${safeText(payload?.reason).replace(/[.\s]+$/, "")}.`, margin, y, contentWidth)
+    y += 2
+    y = writeParagraph(doc, `Departament: ${safeText(departmentName)}.`, margin, y, contentWidth)
   } else {
     y = writeParagraph(
       doc,

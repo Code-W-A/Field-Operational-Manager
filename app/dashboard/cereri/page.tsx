@@ -6,7 +6,7 @@ import { DashboardHeader } from "@/components/dashboard-header"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
-import { Plus, FileText, Download } from "lucide-react"
+import { Plus, FileText, Download, ExternalLink, Receipt } from "lucide-react"
 import { useAuth } from "@/contexts/AuthContext"
 import type { Employee, HrRequest } from "@/lib/hr/types"
 import { getEmployeeByUserUid, subscribeDepartments, subscribeHrRequestsForEmployee, subscribeHrRequestsForRequester } from "@/lib/hr/storage"
@@ -18,6 +18,7 @@ import {
 } from "@/lib/hr/hr-requests"
 import { CreateHrRequestDialog } from "@/components/hr/create-hr-request-dialog"
 import { generateHrRequestDOCX } from "@/lib/hr/request-docx-generator"
+import { ReceiptListPanel } from "@/components/hr/receipt-list-panel"
 
 export default function CereriTehnicianPage() {
   const [open, setOpen] = useState(false)
@@ -27,6 +28,7 @@ export default function CereriTehnicianPage() {
   const [departmentsById, setDepartmentsById] = useState<Record<string, string>>({})
   const [loading, setLoading] = useState(true)
   const [missingEmployeeLink, setMissingEmployeeLink] = useState(false)
+  const hasReceipts = requests.some((r) => r.kind === "BON")
 
   useEffect(() => {
     let unsub: null | (() => void) = null
@@ -76,7 +78,7 @@ export default function CereriTehnicianPage() {
             Cererile mele
           </span>
         }
-        text="Creează și urmărește cererile tale (concedii, învoiri, delegații, corectări de ore). Disponibil pentru salariații cu cont legat în HR."
+        text="Creează și urmărește cererile tale (concedii, învoiri, delegații, corectări de ore, bonuri de decontat). Disponibil pentru salariații cu cont legat în HR."
         headerAction={
           <Button size="sm" onClick={() => setOpen(true)}>
             <Plus className="h-4 w-4 mr-1" />
@@ -89,6 +91,25 @@ export default function CereriTehnicianPage() {
         <div className="mb-3 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
           Contul tău nu este asociat cu un salariat HR. Cererile sunt afișate pe baza contului curent.
         </div>
+      ) : null}
+
+      {employee && hasReceipts ? (
+        <Card className="shadow-sm mb-4">
+          <CardHeader>
+            <CardTitle className="text-base flex items-center gap-2">
+              <Receipt className="h-4 w-4" />
+              Lista bonurilor de decontat
+            </CardTitle>
+          </CardHeader>
+          <CardContent>
+            <ReceiptListPanel
+              requests={requests}
+              employeeName={[employee.nume, employee.prenume].filter(Boolean).join(" ")}
+              departmentsById={departmentsById}
+              fallbackSectorId={employee.sectorIds?.[0]}
+            />
+          </CardContent>
+        </Card>
       ) : null}
 
       <Card className="shadow-sm">
@@ -125,6 +146,22 @@ export default function CereriTehnicianPage() {
                       <span>{hrRequestDateLabel(r)}</span>
                       <span>Departament: {r.sectorId ? (departmentsById[r.sectorId] || "—") : "—"}</span>
                     </div>
+                    {r.kind === "BON" ? (
+                      <div className="text-xs text-muted-foreground mt-1 flex flex-wrap items-center gap-3">
+                        {(r.payload as any)?.reason ? <span>Motivul achiziției: {String((r.payload as any).reason)}</span> : null}
+                        {(r.payload as any)?.receiptPhotoUrl ? (
+                          <a
+                            href={String((r.payload as any).receiptPhotoUrl)}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 text-primary hover:underline"
+                          >
+                            <ExternalLink className="h-3 w-3" />
+                            Fotografia bonului
+                          </a>
+                        ) : null}
+                      </div>
+                    ) : null}
                     {r.status === "rejected" && r.rejectionReason ? (
                       <div className="text-xs text-destructive mt-1">Motiv: {r.rejectionReason}</div>
                     ) : null}

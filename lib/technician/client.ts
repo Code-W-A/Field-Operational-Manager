@@ -79,7 +79,7 @@ export async function technicianFile(file: File, workId = "", purpose = "photo",
   if (!attempt || attempt.owner !== owner) { attempt = { owner, id: fileId }; fileAttempts.set(file, attempt); }
   if (attempt.result) return attempt.result;
   fileId = attempt.id;
-  const upload = purpose === "photo" ? await prepareUploadPhoto(file) : file;
+  const upload = purpose === "photo" || purpose === "receipt" ? await prepareUploadPhoto(file) : file;
   if (upload.size > 3_000_000) throw new TechnicianCommandError("Fișierul depășește limita de 3 MB. Alege un fișier mai mic.", "blocked");
   const form = new FormData();
   form.set("file", upload); form.set("fileId", fileId); form.set("workId", workId); form.set("purpose", purpose);

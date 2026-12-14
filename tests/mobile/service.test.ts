@@ -515,6 +515,83 @@ test("personal request preserves canonical HR identity and counter without dupli
   );
 });
 
+test("receipt (BON) requests: one per receipt, routed to the manager, no duplicates, replay-safe", async () => {
+  await db.doc("hrEmployees/mobile-test-employee").set({
+    userUid: uid,
+    nume: "Mobile",
+    prenume: "Test",
+    sectorIds: ["mobile-test-sector"],
+    managerUidBySector: { "mobile-test-sector": "mobile-test-manager" },
+  });
+  await db.doc("hrDepartments/mobile-test-sector").set({ name: "Service test" });
+  const photoId = `receipt-${++sequence}`;
+  const photoUrl = `https://storage.example.test/${photoId}.jpg`;
+  await db.doc(`mobileFiles/${uid}_${photoId}`).set({
+    uploadedBy: uid,
+    purpose: "receipt",
+    url: photoUrl,
+    status: "ready",
+    name: "bon.jpg",
+    path: `mobile/${uid}/receipts/${photoId}`,
+  });
+  const receipt = {
+    kind: "BON",
+    date: "2026-12-03",
+    receiptNumber: " 0045 ",
+    amount: 45.5,
+    reason: " Motorină pentru deplasare ",
+    receiptPhotoUrl: photoUrl,
+    receiptPhotoName: "client-supplied-name.exe",
+  };
+  const create = (entityId: string, payload: any) =>
+    command("request.create", entityId, { kind: "BON", sectorId: "mobile-test-sector", payload });
+  const c = create("request_bon", receipt);
+  const saved = await svc.command(uid, c);
+  assert.equal(saved.request.kind, "BON");
+  assert.equal(saved.request.status, "pending");
+  assert.equal(saved.request.managerUid, "mobile-test-manager");
+  // Stored normalized; the photo name/path come from the upload, not from the phone.
+  assert.deepEqual(saved.request.payload, {
+    kind: "BON",
+    date: "2026-12-03",
+    receiptNumber: "0045",
+    amount: 45.5,
+    reason: "Motorină pentru deplasare",
+    receiptPhotoUrl: photoUrl,
+    receiptPhotoName: "bon.jpg",
+    receiptPhotoPath: `mobile/${uid}/receipts/${photoId}`,
+  });
+  // The same command retried (lost response) does not create a second receipt.
+  assert.deepEqual(await svc.command(uid, c), saved);
+  const receipts = async () =>
+    (await db.collection("hrRequests").where("employeeId", "==", "mobile-test-employee").get()).docs.filter(
+      (d) => d.data().kind === "BON",
+    );
+  assert.equal((await receipts()).length, 1);
+  // The same receipt sent again (number written differently) is refused.
+  await assert.rejects(
+    () => svc.command(uid, create("request_bon_duplicate", { ...receipt, receiptNumber: "45" })),
+    /Bonul nr\. 45 din 03\.12\.2026, de 45,50 lei, a fost deja trimis/,
+  );
+  // Same number on the same day but another amount is another receipt (numbers restart daily).
+  const other = await svc.command(uid, create("request_bon_other", { ...receipt, amount: 12 }));
+  assert.equal(other.request.status, "pending");
+  // Only a photo uploaded by this technician as a receipt is accepted.
+  await assert.rejects(
+    () => svc.command(uid, create("request_bon_photo", { ...receipt, receiptNumber: "46", receiptPhotoUrl: "https://example.com/arbitrary.jpg" })),
+    /Fotografia bonului nu este autorizată/,
+  );
+  await assert.rejects(
+    () => svc.command(uid, create("request_bon_future", { ...receipt, receiptNumber: "47", date: "2999-01-01" })),
+    /viitor/,
+  );
+  // A rejected receipt may be sent again.
+  await (await receipts()).find((d) => d.data().payload.amount === 45.5)!.ref.update({ status: "rejected" });
+  const again = await svc.command(uid, create("request_bon_again", receipt));
+  assert.equal(again.request.status, "pending");
+  assert.equal((await receipts()).length, 3);
+});
+
 test('QR arrival uses Romanian time, retains offline occurrence and first scan under retries/concurrency', async () => {
   const workId = 'mobile-test-timezone-revision';
   const initialVersion = await work(workId, {

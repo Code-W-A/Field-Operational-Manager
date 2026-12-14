@@ -1,4 +1,4 @@
-import type { Department, HrRequest } from "@/lib/hr/types"
+import type { Department, Employee, HrRequest } from "@/lib/hr/types"
 
 /**
  * Fixture HR pentru Playwright (NEXT_PUBLIC_E2E_TEST_MODE=true).
@@ -23,6 +23,22 @@ export const E2E_HR_DEPARTMENTS: Department[] = [
   },
 ]
 
+/**
+ * «Cererile mele» în E2E: adminul mock (`user1`) este legat de fișa lui Mihai,
+ * ca pagina să-i arate cererile (inclusiv bonul de decontat) și formularul de cerere nouă.
+ */
+export const E2E_HR_EMPLOYEES: Employee[] = [
+  {
+    id: E2E_HR_EMPLOYEE_MIHAI_ID,
+    nume: "Sima",
+    prenume: "Mihai Codrut",
+    active: true,
+    userUid: E2E_HR_MANAGER_UID,
+    sectorIds: [E2E_HR_DEPARTMENT_ID],
+    superiorUid: E2E_HR_MANAGER_UID,
+  },
+]
+
 function request(overrides: Partial<HrRequest> & Pick<HrRequest, "id" | "kind" | "status" | "employeeId" | "employeeName" | "payload" | "createdAt">): HrRequest {
   return {
     requesterUid: "tech-1",
@@ -33,8 +49,30 @@ function request(overrides: Partial<HrRequest> & Pick<HrRequest, "id" | "kind" |
   }
 }
 
-/** Inbox dispecer: 6 cereri, 2 angajați, 3 pending (default). */
+/** Fotografie de bon 1×1 px, fără rețea în testele E2E. */
+export const E2E_HR_RECEIPT_PHOTO =
+  "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+
+/** Inbox dispecer: 7 cereri, 2 angajați, 4 pending (default), dintre care un bon de decontat. */
 export const E2E_HR_REQUESTS: HrRequest[] = [
+  request({
+    id: "hr-e2e-7",
+    employeeId: E2E_HR_EMPLOYEE_MIHAI_ID,
+    employeeName: E2E_HR_EMPLOYEE_MIHAI_NAME,
+    kind: "BON",
+    status: "pending",
+    documentSerial: 41,
+    createdAt: 7,
+    payload: {
+      kind: "BON",
+      date: "2026-08-22",
+      receiptNumber: "4567",
+      amount: 45.5,
+      reason: "Motorină pentru deplasarea la client",
+      receiptPhotoUrl: E2E_HR_RECEIPT_PHOTO,
+      receiptPhotoName: "bon.png",
+    },
+  }),
   request({
     id: "hr-e2e-1",
     employeeId: E2E_HR_EMPLOYEE_MIHAI_ID,

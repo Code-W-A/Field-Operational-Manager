@@ -28,7 +28,7 @@ import { auth, db } from "@/lib/firebase/config"
 import { isE2eTestMode } from "@/lib/utils/environment"
 import { hrRequestsVisibleTo, seesAllHrRequests } from "@/lib/hr/hr-requests"
 import { duplicateReceiptMessage, findDuplicateReceipt } from "@/packages/fom-domain/receipts"
-import { E2E_HR_DEPARTMENTS, E2E_HR_REQUESTS } from "@/lib/hr/e2e-fixtures"
+import { E2E_HR_DEPARTMENTS, E2E_HR_EMPLOYEES, E2E_HR_REQUESTS } from "@/lib/hr/e2e-fixtures"
 import { HR_SEED_EMPLOYEES, buildSeedTimesheets } from "./mock"
 import {
   buildTimesheetCellForHrRequest,
@@ -151,6 +151,7 @@ export function subscribeEmployees(params: {
 }
 
 export async function getEmployeeByUserUid(userUid: string): Promise<Employee | null> {
+  if (isE2eTestMode()) return E2E_HR_EMPLOYEES.find((employee) => employee.userUid === userUid) ?? null
   const q = query(collection(db, "hrEmployees"), where("userUid", "==", userUid), limit(1))
   const snap = await getDocs(q)
   if (snap.empty) return null
@@ -678,6 +679,10 @@ export function subscribeHrRequestsForEmployee(params: {
   onChange: (requests: HrRequest[]) => void
   onError?: (err: unknown) => void
 }): Unsubscribe {
+  if (isE2eTestMode()) {
+    params.onChange(sortHrRequestsNewestFirst(E2E_HR_REQUESTS.filter((r) => r.employeeId === params.employeeId)))
+    return () => {}
+  }
   const q = query(collection(db, "hrRequests"), where("employeeId", "==", params.employeeId))
   return onSnapshot(
     q,

@@ -15,22 +15,22 @@ const defaultInboxFilters = {
   status: "pending" as const,
 }
 
-test("smoke: inbox dispecer — default pending arată 3 din 6", () => {
+test("smoke: inbox dispecer — default pending arată 4 din 7", () => {
   const filtered = filterHrApprovalRequests(inbox, defaultInboxFilters)
-  assert.equal(inbox.length, 6)
-  assert.equal(filtered.length, 3)
+  assert.equal(inbox.length, 7)
+  assert.equal(filtered.length, 4)
   assert.deepEqual(
     filtered.map((row) => row.id),
-    ["hr-e2e-1", "hr-e2e-2", "hr-e2e-3"],
+    ["hr-e2e-7", "hr-e2e-1", "hr-e2e-2", "hr-e2e-3"],
   )
 })
 
-test("smoke: Status → Toate statusurile arată toate cele 6 cereri", () => {
+test("smoke: Status → Toate statusurile arată toate cele 7 cereri", () => {
   const filtered = filterHrApprovalRequests(inbox, {
     ...defaultInboxFilters,
     status: HR_APPROVAL_FILTER_ALL,
   })
-  assert.equal(filtered.length, 6)
+  assert.equal(filtered.length, 7)
   assert.deepEqual(
     filtered.map((row) => row.id),
     inbox.map((row) => row.id),
@@ -53,4 +53,13 @@ test("smoke: combinație imposibilă → listă goală", () => {
     status: "pending",
   })
   assert.deepEqual(filtered, [])
+})
+
+test("smoke: Tip → Bon de decontat arată doar bonul", () => {
+  const filtered = filterHrApprovalRequests(inbox, {
+    kind: "BON",
+    employeeId: HR_APPROVAL_FILTER_ALL,
+    status: HR_APPROVAL_FILTER_ALL,
+  })
+  assert.deepEqual(filtered.map((row) => row.id), ["hr-e2e-7"])
 })
