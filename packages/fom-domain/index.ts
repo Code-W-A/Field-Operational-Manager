@@ -92,7 +92,7 @@ export const HR_KINDS = {
   DEL: "Delegație",
   CORRECT_HOURS: "Corectare ore",
   ADD_OVERTIME: "Ore suplimentare",
-  BON: "Bon de decontat",
+  BON: "Documente decont",
 };
 export const versionOf = (work: RecordData): string | null => {
   if (typeof work.mobileVersion === "string") return work.mobileVersion;

@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  receiptDocumentType,
   defaultReceiptMonth,
   duplicateReceiptMessage,
   findDuplicateReceipt,
@@ -44,7 +45,7 @@ const receipt = (
 
 test("the receipt kind is registered for commands and labels", () => {
   assert.ok((HR_REQUEST_KINDS as readonly string[]).includes("BON"));
-  assert.equal(HR_KINDS.BON, "Bon de decontat");
+  assert.equal(HR_KINDS.BON, "Documente decont");
 });
 
 test("amounts typed on the phone or on the web are read as lei with two decimals", () => {
@@ -187,4 +188,15 @@ test("receipt details for e-mails and documents", () => {
     "Valoare: —",
     "Motivul achiziției: —",
   ]);
+});
+
+test("factura: etichetă și rânduri; lipsa câmpului înseamnă bon", () => {
+  assert.equal(receiptDocumentType({}), "bon");
+  assert.equal(receiptDocumentType({ documentType: "factura" }), "factura");
+  assert.equal(receiptDocumentType({ documentType: "altceva" }), "bon");
+  assert.equal(
+    receiptSummary({ receiptNumber: "F12", amount: 10, documentType: "factura" }),
+    "Factură nr. F12 · 10,00 lei",
+  );
+  assert.equal(receiptSummary({ receiptNumber: "12", amount: 10 }), "Bon nr. 12 · 10,00 lei");
 });

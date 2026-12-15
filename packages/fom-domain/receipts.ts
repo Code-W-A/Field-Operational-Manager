@@ -14,6 +14,15 @@ export const RECEIPT_PHOTO_PENDING = "pending-upload";
 
 export type ReceiptPayload = Extract<HrRequestPayload, { kind: "BON" }>;
 
+export type ReceiptDocumentType = "bon" | "factura";
+/** Lipsa câmpului (documente vechi, aplicații vechi) înseamnă bon. */
+export function receiptDocumentType(payload: unknown): ReceiptDocumentType {
+  return object(payload) && payload.documentType === "factura" ? "factura" : "bon";
+}
+export function receiptDocumentLabel(payload: unknown): "Bon" | "Factură" {
+  return receiptDocumentType(payload) === "factura" ? "Factură" : "Bon";
+}
+
 type ReceiptRequestLike = {
   id?: string;
   kind?: string;
@@ -32,6 +41,7 @@ export type ReceiptRow = {
   reason: string;
   status: HrRequestStatus;
   photoUrl?: string;
+  documentType: ReceiptDocumentType;
 };
 
 export type ReceiptTotals = {
@@ -174,7 +184,7 @@ export function receiptSummary(payload: unknown): string {
   if (!object(payload)) return "";
   const parts: string[] = [];
   const number = String(payload.receiptNumber ?? "").trim();
-  if (number) parts.push(`Bon nr. ${number}`);
+  if (number) parts.push(`${receiptDocumentLabel(payload)} nr. ${number}`);
   if (isValidReceiptAmount(payload.amount)) parts.push(formatLei(payload.amount));
   return parts.join(" · ");
 }
@@ -183,8 +193,8 @@ export function receiptSummary(payload: unknown): string {
 export function receiptDetailLines(payload: unknown): string[] {
   const p = object(payload) ? payload : {};
   return [
-    `Bon nr.: ${String(p.receiptNumber ?? "").trim() || "—"}`,
-    `Data bonului: ${formatReceiptDate(String(p.date ?? ""))}`,
+    `${receiptDocumentLabel(p)} nr.: ${String(p.receiptNumber ?? "").trim() || "—"}`,
+    `Data ${receiptDocumentType(p) === "factura" ? "facturii" : "bonului"}: ${formatReceiptDate(String(p.date ?? ""))}`,
     `Valoare: ${isValidReceiptAmount(p.amount) ? formatLei(p.amount) : "—"}`,
     `Motivul achiziției: ${String(p.reason ?? "").trim() || "—"}`,
   ];
@@ -291,6 +301,7 @@ export function receiptRows(requests: readonly ReceiptRequestLike[]): ReceiptRow
           ? request.status
           : "pending",
       photoUrl: typeof p.receiptPhotoUrl === "string" && p.receiptPhotoUrl ? p.receiptPhotoUrl : undefined,
+      documentType: receiptDocumentType(p),
     });
   }
   return rows;

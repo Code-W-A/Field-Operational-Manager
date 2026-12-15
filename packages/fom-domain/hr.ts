@@ -186,6 +186,8 @@ export type HrRequestPayload =
       receiptPhotoName?: string;
       /** Calea din Storage, când o cunoaște serverul. */
       receiptPhotoPath?: string;
+      /** „bon” (implicit, când lipsește) sau „factura”. */
+      documentType?: "bon" | "factura";
     };
 
 export type HrRequest<TTimestamp = number> = {

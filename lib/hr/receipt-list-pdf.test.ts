@@ -103,7 +103,7 @@ test("lista lunii: doar bonurile lunii, în ordinea datei, cu status și totalur
   assert.ok(!pdf.all.some((text) => text.includes("noiembrie")), "bonul din altă lună nu intră în listă")
 
   // Ordinea rândurilor: după data bonului (nu după data cererii).
-  const rowY = (number: string) => pdf.texts.find((t) => t.text === number && t.x < 60)!.y
+  const rowY = (number: string) => pdf.texts.find((t) => t.text === `Bon ${number}` && t.x < 60)!.y
   assert.ok(rowY("45") < rowY("17"))
   assert.ok(rowY("17") < rowY("0099"))
   // Fiecare rând are statusul lui.

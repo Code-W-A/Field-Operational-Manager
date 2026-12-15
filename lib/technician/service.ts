@@ -1254,6 +1254,8 @@ export function technicianService(db: Firestore) {
         receiptPhotoUrl: String(photo.url),
         receiptPhotoName: String(photo.name || photo.fileName || "bon.jpg").slice(0, 200),
         receiptPhotoPath: String(photo.path || ""),
+        // Doar „factura” se salvează; lipsa înseamnă bon (compatibil cu aplicațiile vechi).
+        ...(req.payload.documentType === "factura" ? { documentType: "factura" } : {}),
       };
     }
     if (req.kind === "CORRECT_HOURS") {

@@ -39,7 +39,7 @@ const CELL_PADDING = 1.6
 type Column = { key: "index" | "number" | "date" | "reason" | "amount" | "status"; title: string; width: number; align: "left" | "right" }
 const COLUMNS: Column[] = [
   { key: "index", title: "Nr.", width: 10, align: "left" },
-  { key: "number", title: "Nr. bon", width: 28, align: "left" },
+  { key: "number", title: "Document", width: 32, align: "left" },
   { key: "date", title: "Data", width: 22, align: "left" },
   { key: "reason", title: "Motivul achiziției", width: 0, align: "left" },
   { key: "amount", title: "Valoare (lei)", width: 26, align: "right" },
@@ -76,7 +76,7 @@ function cellText(row: ReceiptRow, index: number, key: Column["key"]): string {
     case "index":
       return String(index + 1)
     case "number":
-      return pdfText(row.receiptNumber) || "—"
+      return `${row.documentType === "factura" ? "Factură" : "Bon"} ${pdfText(row.receiptNumber) || "—"}`
     case "date":
       return formatReceiptDate(row.date)
     case "reason":
