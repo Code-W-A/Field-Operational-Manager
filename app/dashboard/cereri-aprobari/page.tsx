@@ -185,39 +185,44 @@ export default function CereriAprobariPage() {
 
   const approve = async () => {
     if (!user?.uid || !selected) return
+    const request = selected
     try {
       setSaving(true)
       setSavingAction("approve")
-      await decideHrRequest({ requestId: selected.id, status: "approved", decidedByUid: user.uid })
-      // Sync to condică (hrTimesheets) so it's visible immediately when opening condica.
-      if (syncsTimesheet(selected.kind)) try {
-        const res = await syncHrRequestToTimesheets({
-          requestId: selected.id,
-          employeeId: selected.employeeId,
-          kind: selected.kind,
-          payload: selected.payload,
-          overwriteConflicts: true,
-        })
-        if (res.updated || res.removed || res.skipped) {
-          toast({
-            title: "Condică sincronizată",
-            description: `Actualizate: ${res.updated} • Șterse: ${res.removed} • Sărite (conflict): ${res.skipped}`,
-          })
-        }
-      } catch (err: any) {
-        toast({
-          title: "Aprobat, dar...",
-          description: err?.message || "Nu am putut sincroniza condica. Reîncearcă din condică.",
-          variant: "destructive",
-        })
-      }
-      toast({ title: "Aprobat", description: "Cererea a fost aprobată." })
-      setDetailOpen(false)
+      await decideHrRequest({ requestId: request.id, status: "approved", decidedByUid: user.uid })
     } catch (e: any) {
       toast({ title: "Eroare", description: e?.message || "Nu am putut aproba.", variant: "destructive" })
-    } finally {
       setSaving(false)
       setSavingAction(null)
+      return
+    }
+    // Decizia e salvată: închidem imediat; condica se sincronizează în fundal.
+    toast({ title: "Aprobat", description: "Cererea a fost aprobată." })
+    setDetailOpen(false)
+    setSaving(false)
+    setSavingAction(null)
+    if (!syncsTimesheet(request.kind)) return
+    // Sync to condică (hrTimesheets) so it's visible immediately when opening condica.
+    try {
+      const res = await syncHrRequestToTimesheets({
+        requestId: request.id,
+        employeeId: request.employeeId,
+        kind: request.kind,
+        payload: request.payload,
+        overwriteConflicts: true,
+      })
+      if (res.updated || res.removed || res.skipped) {
+        toast({
+          title: "Condică sincronizată",
+          description: `Actualizate: ${res.updated} • Șterse: ${res.removed} • Sărite (conflict): ${res.skipped}`,
+        })
+      }
+    } catch (err: any) {
+      toast({
+        title: "Aprobat, dar...",
+        description: err?.message || "Nu am putut sincroniza condica. Reîncearcă din condică.",
+        variant: "destructive",
+      })
     }
   }
 

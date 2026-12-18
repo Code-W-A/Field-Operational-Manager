@@ -819,6 +819,8 @@ async function notifyHrRequestEmail(params: { requestId: string; event: "created
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(params),
+      // Pornită în fundal: trebuie să ajungă la server chiar dacă pagina e închisă imediat.
+      keepalive: true,
     })
     if (!res.ok) {
       const txt = await res.text().catch(() => "")
@@ -952,7 +954,9 @@ export async function decideHrRequest(params: {
       emailChannel: "nextjs",
     } as any)
   })
-  await notifyHrRequestEmail({ requestId: params.requestId, event: "status_changed" })
+  // Emailul (PDF + DOCX + mai multe trimiteri SMTP) durează secunde; decizia e deja salvată,
+  // deci nu ținem utilizatorul să aștepte. Erorile se loghează în notifyHrRequestEmail.
+  void notifyHrRequestEmail({ requestId: params.requestId, event: "status_changed" })
 }
 
 export async function deletePendingHrRequest(requestId: string) {
