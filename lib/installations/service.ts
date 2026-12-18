@@ -634,6 +634,9 @@ export function installationService(db: Firestore) {
         patch.preluatDe = work.preluatDe || String(user.displayName || user.email || "Dispecer");
         patch.tehnicieni = [];
         if (work.technicianIds) patch.technicianIds = [];
+        // Păstrăm cine a lucrat: istoricul afișează echipa chiar după eliberarea telefonului.
+        const released = (work.tehnicieni || []).filter((name: unknown) => typeof name === "string" && name.trim());
+        if (released.length) patch["installation.releasedTechnicians"] = FieldValue.arrayUnion(...released);
         if (!completed) patch.statusLucrare = "Listată";
         patch["installation.assignmentVersion"] = version + 1;
         patch["installation.lastPickupVersion"] = version;

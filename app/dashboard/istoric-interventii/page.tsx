@@ -305,7 +305,13 @@ export default function IstoricInterventiiPage() {
         client: String(w.client || "").trim(),
         clientId: String(w.clientId || w?.clientInfo?.id || "").trim() || undefined,
         echipamentCod,
-        tehnicieni: Array.isArray(w.tehnicieni) ? w.tehnicieni : [],
+        // Instalările preluate de dispecer au `tehnicieni` gol; echipa rămâne în installation.releasedTechnicians.
+        tehnicieni:
+          Array.isArray(w.tehnicieni) && w.tehnicieni.length
+            ? w.tehnicieni
+            : Array.isArray(w?.installation?.releasedTechnicians)
+              ? w.installation.releasedTechnicians
+              : [],
         defectReclamat: w.defectReclamat,
         constatareLaLocatie: w.constatareLaLocatie,
         descriereInterventie: w.descriereInterventie || (w?.installation ? w.descriere : undefined),

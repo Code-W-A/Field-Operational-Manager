@@ -125,6 +125,8 @@ export type InstallationMeta = {
   /** Changes on team reassignment and pickup; absent on older tickets means zero. */
   assignmentVersion?: number;
   lastPickupVersion?: number;
+  /** Tehnicienii eliberați la preluările de dispecer (reuniune), păstrați pentru istoric. */
+  releasedTechnicians?: string[];
 };
 export const isInstallationV1 = (work: any): boolean =>
   work?.tipLucrare === "Instalare" && work?.installation?.schemaVersion === 1;

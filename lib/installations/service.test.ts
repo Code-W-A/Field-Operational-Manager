@@ -354,7 +354,7 @@ test("completed installation supports dispatcher pickup and invoice without chan
   assert.equal(after.statusFacturare, "Facturat");
   assert.equal(after.preluatDispecer, true);
   assert.equal(after.statusLucrare, "Finalizat");
-  assert.deepEqual(after.installation, { ...before.installation, assignmentVersion: 1, lastPickupVersion: 0 });
+  assert.deepEqual(after.installation, { ...before.installation, assignmentVersion: 1, lastPickupVersion: 0, releasedTechnicians: before.tehnicieni });
   assert.deepEqual(after.tehnicieni, []);
   assert.deepEqual((await ref.collection("installationCompletion").doc("final").get()).data(), signedBefore);
   assert.equal(after.raportGenerat, undefined, "No legacy intervention report is created");
@@ -425,6 +425,7 @@ test("pickup releases a signed unfinished team, retains history and commercial a
   assert.deepEqual(after.tehnicieni, []);
   assert.equal(after.devizTotal, 100);
   assert.equal(after.statusFacturare, "Nu se facturează");
+  assert.deepEqual(after.installation.releasedTechnicians, [...new Set([...before.tehnicieni, "Tehnician doi"])], "History keeps every released team");
   assert.equal((await ref.collection("installationSheets").get()).size, 3);
   assert.equal((await ref.collection("installationAudit").where("action", "==", "pickup").get()).size, 2);
 });
