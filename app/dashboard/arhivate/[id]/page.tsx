@@ -1289,7 +1289,7 @@ export default function ArchivedWorkDetailPage({ params }: ArchivedWorkDetailPag
                 {lucrare.nrLucrare && (
                   <div className="flex items-center justify-between">
                     <span className="text-sm text-gray-500">Număr Tichet:</span>
-                    <span className="text-sm font-mono">{lucrare.nrLucrareee}</span>
+                    <span className="text-sm font-mono">{lucrare.nrLucrare}</span>
                   </div>
                 )}
                 {lucrare.raportDataLocked && (

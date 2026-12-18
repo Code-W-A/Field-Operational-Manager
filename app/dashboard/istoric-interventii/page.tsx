@@ -92,7 +92,22 @@ function getRevisionEquipmentLabels(work: any): string[] {
   return Array.from(new Set(labels))
 }
 
+function getInstallationEquipment(work: any): Array<{ name?: string; code?: string }> {
+  return Array.isArray(work?.installation?.equipment) ? work.installation.equipment : []
+}
+
+function uniqueJoined(values: unknown[]): string {
+  return Array.from(new Set(values.map((v) => String(v || "").trim()).filter(Boolean))).join(", ")
+}
+
 function getHistoryEquipmentLabel(work: any): string {
+  // Instalările (flux nou) țin echipamentele în installation.equipment[]; `echipament` e gol.
+  const installationEquipment = getInstallationEquipment(work)
+  if (installationEquipment.length > 0) {
+    const label = uniqueJoined(installationEquipment.map((e) => e?.name || e?.code))
+    if (label) return label
+  }
+
   const tipLucrare = String(work?.tipLucrare || "").trim().toLowerCase()
   if (tipLucrare !== "revizie") return String(work?.echipament || "").trim()
 
@@ -161,7 +176,24 @@ export default function IstoricInterventiiPage() {
   const isAdminOrDispatcher = role === "admin" || role === "dispecer"
   const isClient = role === "client"
   const isTechnician = role === "tehnician"
-  const { data: works, loading } = useFirebaseCollection<Lucrare>("lucrari", [where("raportGenerat", "==", true)])
+  const { data: reportWorks, loading: reportWorksLoading } = useFirebaseCollection<Lucrare>("lucrari", [
+    where("raportGenerat", "==", true),
+  ])
+  // Instalările finalizate nu primesc `raportGenerat` (au documentul final de montaj).
+  // Doar tichetul final al lanțului (closedReason "completed"), nu și cele închise ca „continuare”.
+  const { data: installationWorks, loading: installationWorksLoading } = useFirebaseCollection<Lucrare>("lucrari", [
+    where("installation.closedReason", "==", "completed"),
+  ])
+  const loading = reportWorksLoading || installationWorksLoading
+  const works = useMemo(() => {
+    const byId = new Map<string, Lucrare>()
+    for (const w of reportWorks || []) byId.set(String((w as any).id), w)
+    for (const w of installationWorks || []) {
+      if ((w as any)?.installation?.closedReason !== "completed") continue
+      byId.set(String((w as any).id), w)
+    }
+    return Array.from(byId.values())
+  }, [reportWorks, installationWorks])
 
   const [table, setTable] = useState<any>(null)
   const exportRef = useRef<HTMLDivElement | null>(null)
@@ -254,7 +286,9 @@ export default function IstoricInterventiiPage() {
       const locatie = String(w.locationName || w.locatie || "").trim()
       const tipLucrare = String(w.tipLucrare || "").trim()
 
-      const echipamentCod = String(w.echipamentCod || "").trim()
+      const installationEquipment = getInstallationEquipment(w)
+      const echipamentCod =
+        String(w.echipamentCod || "").trim() || uniqueJoined(installationEquipment.map((e) => e?.code))
       const echipamentNume = getHistoryEquipmentLabel(w)
 
       const durata = String(w.durataInterventie || computeDurationFallback(w) || "").trim()
@@ -264,7 +298,8 @@ export default function IstoricInterventiiPage() {
         nrLucrare,
         tipLucrare,
         // Data execuției = data sosirii / scanării QR
-        dataInterventie: w?.timpSosire ?? null,
+        // Instalările nu au timpSosire pe tichet → data planificată, apoi ultima actualizare
+        dataInterventie: w?.timpSosire ?? (w?.installation ? w?.dataInterventie ?? w?.updatedAt ?? null : null),
         locatie,
         echipamentNume,
         client: String(w.client || "").trim(),
@@ -273,7 +308,7 @@ export default function IstoricInterventiiPage() {
         tehnicieni: Array.isArray(w.tehnicieni) ? w.tehnicieni : [],
         defectReclamat: w.defectReclamat,
         constatareLaLocatie: w.constatareLaLocatie,
-        descriereInterventie: w.descriereInterventie,
+        descriereInterventie: w.descriereInterventie || (w?.installation ? w.descriere : undefined),
         durataInterventie: durata,
         emitent: getTicketEmitent(w),
       }
@@ -1040,7 +1075,7 @@ export default function IstoricInterventiiPage() {
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
                       <div className="flex items-center gap-2 flex-wrap">
-                        <div className="font-semibold text-gray-900">{r.nrLucrareee || "-"}</div>
+                        <div className="font-semibold text-gray-900">{r.nrLucrare || "-"}</div>
                         <div className="text-xs text-muted-foreground">
                           {(() => {
                             const d = toDateSafe(r.dataInterventie)

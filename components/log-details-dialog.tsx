@@ -218,7 +218,7 @@ export function LogDetailsDialog({ log, isOpen, onClose }: LogDetailsDialogProps
                     {log.nrLucrare && (
                       <div>
                         <span className="text-sm font-medium text-muted-foreground">Număr tichet:</span>
-                        <p className="text-sm mt-1 font-mono">{log.nrLucrareee}</p>
+                        <p className="text-sm mt-1 font-mono">{log.nrLucrare}</p>
                       </div>
                     )}
                     {log.lucrareId && (
