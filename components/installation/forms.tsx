@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { ExternalLink, Loader2 } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import { ShareImageButton } from "@/components/share-image-button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -935,12 +936,15 @@ function PhotoGallery({
                 alt={opened.name}
                 src={photoUrl(opened.id)}
               />
-              <Button asChild variant="outline" size="sm" className="mx-auto">
-                <a href={photoUrl(opened.id)} target="_blank" rel="noopener noreferrer">
-                  <ExternalLink className="mr-2 h-4 w-4" />
-                  Deschide în tab nou
-                </a>
-              </Button>
+              <div className="flex flex-wrap justify-center gap-2">
+                <ShareImageButton url={photoUrl(opened.id)} fileName={opened.name} shareTitle={opened.name} />
+                <Button asChild variant="outline" size="sm">
+                  <a href={photoUrl(opened.id)} target="_blank" rel="noopener noreferrer">
+                    <ExternalLink className="mr-2 h-4 w-4" />
+                    Deschide în tab nou
+                  </a>
+                </Button>
+              </div>
             </>
           )}
         </DialogContent>

@@ -416,7 +416,7 @@ export default function ClientPortalPage() {
                   >
                     <TableCell className="font-medium">{w.client}</TableCell>
                     <TableCell>{w.locatie}</TableCell>
-                    <TableCell>{w.tipLucrareee}</TableCell>
+                    <TableCell>{w.tipLucrare}</TableCell>
                     <TableCell>
                       <Badge className={b.className}>{b.label}</Badge>
                     </TableCell>

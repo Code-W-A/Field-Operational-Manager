@@ -2,10 +2,11 @@
 
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
-import { Camera, Download, ExternalLink, Loader2, Share2 } from "lucide-react"
-import { useCallback, useState } from "react"
+import { Camera, Download, ExternalLink } from "lucide-react"
+import { useState } from "react"
 import { Dialog, DialogContent } from "@/components/ui/dialog"
-import { useToast } from "@/hooks/use-toast"
+import { ShareImageButton } from "@/components/share-image-button"
+import { safeImageFileName } from "@/lib/share-image"
 
 interface ImageDefectViewerProps {
   imaginiDefecte?: Array<{
@@ -21,80 +22,11 @@ interface ImageDefectViewerProps {
 type DefectImageRow = NonNullable<ImageDefectViewerProps["imaginiDefecte"]>[number]
 
 function safeFileName(name: string, fallback: string) {
-  const base = name?.trim() || fallback
-  return base.replace(/[^\w.\- \u00C0-\u024f]+/gi, "_").slice(0, 200) || fallback
+  return safeImageFileName(name, fallback)
 }
 
 export function ImageDefectViewer({ imaginiDefecte, userRole }: ImageDefectViewerProps) {
-  const { toast } = useToast()
   const [selectedImage, setSelectedImage] = useState<DefectImageRow | null>(null)
-  const [sharingUrl, setSharingUrl] = useState<string | null>(null)
-
-  const shareDefectImage = useCallback(
-    async (image: DefectImageRow) => {
-      const fileLabel = safeFileName(image.fileName, "defect.jpg")
-      setSharingUrl(image.url)
-      try {
-        let file: File | null = null
-        try {
-          const res = await fetch(image.url, { mode: "cors", credentials: "omit" })
-          if (res.ok) {
-            const blob = await res.blob()
-            const type =
-              blob.type && blob.type.startsWith("image/") ? blob.type : "image/jpeg"
-            file = new File([blob], fileLabel, { type })
-          }
-        } catch {
-          file = null
-        }
-
-        if (file && typeof navigator !== "undefined" && navigator.share) {
-          const payload: ShareData = { title: "Imagine defect", text: fileLabel }
-          if (navigator.canShare?.({ files: [file] })) {
-            await navigator.share({ ...payload, files: [file] })
-            return
-          }
-        }
-
-        if (typeof navigator !== "undefined" && navigator.share) {
-          try {
-            await navigator.share({
-              title: "Imagine defect",
-              text: fileLabel,
-              url: image.url,
-            })
-            return
-          } catch (e: unknown) {
-            if ((e as { name?: string })?.name === "AbortError") return
-          }
-        }
-
-        const a = document.createElement("a")
-        a.href = image.url
-        a.download = fileLabel
-        a.target = "_blank"
-        a.rel = "noopener noreferrer"
-        document.body.appendChild(a)
-        a.click()
-        document.body.removeChild(a)
-        toast({
-          title: "Descărcare",
-          description:
-            "Partajarea directă nu e disponibilă în acest browser. Am pornit descărcarea fișierului.",
-        })
-      } catch (e: unknown) {
-        console.error("share defect image", e)
-        toast({
-          title: "Nu s-a putut partaja",
-          description: e instanceof Error ? e.message : "Încearcă din nou sau folosește Descarcă.",
-          variant: "destructive",
-        })
-      } finally {
-        setSharingUrl(null)
-      }
-    },
-    [toast],
-  )
 
   // Nu afișăm componenta pentru tehnicieni sau dacă nu sunt imagini
   if (userRole === "tehnician" || !imaginiDefecte || imaginiDefecte.length === 0) {
@@ -142,23 +74,14 @@ export function ImageDefectViewer({ imaginiDefecte, userRole }: ImageDefectViewe
                     loading="lazy"
                   />
                   <div className="absolute top-2 right-2 flex gap-1">
-                    <Button
-                      size="sm"
+                    <ShareImageButton
+                      url={image.url}
+                      fileName={safeFileName(image.fileName, "defect.jpg")}
+                      shareTitle="Imagine defect"
                       variant="secondary"
                       className="h-8 w-8 p-0"
-                      title="Partajează"
-                      disabled={sharingUrl === image.url}
-                      onClick={(e) => {
-                        e.stopPropagation()
-                        void shareDefectImage(image)
-                      }}
-                    >
-                      {sharingUrl === image.url ? (
-                        <Loader2 className="h-4 w-4 animate-spin" />
-                      ) : (
-                        <Share2 className="h-4 w-4" />
-                      )}
-                    </Button>
+                      iconOnly
+                    />
                     <Button
                       size="sm"
                       variant="secondary"
@@ -196,20 +119,12 @@ export function ImageDefectViewer({ imaginiDefecte, userRole }: ImageDefectViewe
                       <Download className="mr-2 h-4 w-4" />
                       Descarcă
                     </Button>
-                    <Button
-                      size="sm"
-                      variant="outline"
+                    <ShareImageButton
+                      url={image.url}
+                      fileName={safeFileName(image.fileName, "defect.jpg")}
+                      shareTitle="Imagine defect"
                       className="flex-1"
-                      disabled={sharingUrl === image.url}
-                      onClick={() => void shareDefectImage(image)}
-                    >
-                      {sharingUrl === image.url ? (
-                        <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                      ) : (
-                        <Share2 className="mr-2 h-4 w-4" />
-                      )}
-                      Partajează
-                    </Button>
+                    />
                   </div>
                 </div>
               </div>
@@ -233,19 +148,11 @@ export function ImageDefectViewer({ imaginiDefecte, userRole }: ImageDefectViewe
                 />
               </div>
               <div className="flex flex-wrap justify-end gap-2 border-t pt-3">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => void shareDefectImage(selectedImage)}
-                  disabled={sharingUrl === selectedImage.url}
-                >
-                  {sharingUrl === selectedImage.url ? (
-                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                  ) : (
-                    <Share2 className="mr-2 h-4 w-4" />
-                  )}
-                  Partajează
-                </Button>
+                <ShareImageButton
+                  url={selectedImage.url}
+                  fileName={safeFileName(selectedImage.fileName, "defect.jpg")}
+                  shareTitle="Imagine defect"
+                />
                 <Button variant="outline" size="sm" asChild>
                   <a href={selectedImage.url} download={safeFileName(selectedImage.fileName, "defect.jpg")}>
                     <Download className="mr-2 h-4 w-4" />

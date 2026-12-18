@@ -11,7 +11,7 @@ import { Separator } from "@/components/ui/separator"
 import { Badge } from "@/components/ui/badge"
 import { TooltipProvider } from "@/components/ui/tooltip"
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion"
-import { ArrowLeft, ArrowRightLeft, Pencil, Trash2, MapPin, Wrench, Calendar, Clock, FileText, Building2, Phone, Mail, User, Hash, FileCheck, Plus, AlertCircle, Search, Image as ImageIcon } from "lucide-react"
+import { ArrowLeft, ArrowRightLeft, Pencil, Trash2, MapPin, Wrench, Calendar, Clock, FileText, Building2, Phone, Mail, User, Hash, FileCheck, Plus, AlertCircle, Search, Image as ImageIcon, ExternalLink } from "lucide-react"
 import { getWarrantyDisplayInfo } from "@/lib/utils/warranty-calculator"
 import { getClientById, deleteClient, type Client, type Echipament } from "@/lib/firebase/firestore"
 import { useAuth } from "@/contexts/AuthContext"
@@ -22,6 +22,7 @@ import type { Lucrare } from "@/lib/firebase/firestore"
 import { ClientContractsManager } from "@/components/client-contracts-manager"
 // Adăugăm importul pentru componenta EquipmentQRCode
 import { EquipmentQRCode } from "@/components/equipment-qr-code"
+import { ShareImageButton } from "@/components/share-image-button"
 import { formatDate, formatDateTimeSafe, formatUiDate, toDateSafe } from "@/lib/utils/time-format"
 import { DashboardShell } from "@/components/dashboard-shell"
 import { DashboardHeader } from "@/components/dashboard-header"
@@ -411,7 +412,7 @@ export default function ClientPage({ params }: { params: Promise<{ id: string }>
                           href={`/dashboard/lucrari/${lucrare.id}`}
                           className="group block cursor-pointer rounded-md border px-3 py-2 transition-all hover:bg-muted no-underline text-inherit"
                         >
-                          <p className="text-sm font-medium line-clamp-1">{lucrare.tipLucrareee}</p>
+                          <p className="text-sm font-medium line-clamp-1">{lucrare.tipLucrare}</p>
                           <p className="text-xs text-muted-foreground mt-1">
                             {(() => {
                               const d = toDateSafe((lucrare as any).dataInterventie ?? (lucrare as any).timpSosire ?? (lucrare as any).dataEmiterii)
@@ -910,6 +911,21 @@ export default function ClientPage({ params }: { params: Promise<{ id: string }>
                   alt={equipmentPhotoPreviewTitle || "Fotografie echipament"}
                   className="max-h-[70vh] w-auto max-w-full rounded-md object-contain"
                 />
+              </div>
+            ) : null}
+            {equipmentPhotoPreviewUrl ? (
+              <div className="flex flex-wrap justify-end gap-2 border-t pt-3">
+                <ShareImageButton
+                  url={equipmentPhotoPreviewUrl}
+                  fileName={equipmentPhotoPreviewTitle || "Fotografie echipament"}
+                  shareTitle={equipmentPhotoPreviewTitle || "Fotografie echipament"}
+                />
+                <Button variant="outline" size="sm" asChild>
+                  <a href={equipmentPhotoPreviewUrl} target="_blank" rel="noopener noreferrer">
+                    <ExternalLink className="mr-2 h-4 w-4" />
+                    Deschide în tab nou
+                  </a>
+                </Button>
               </div>
             ) : null}
           </DialogContent>

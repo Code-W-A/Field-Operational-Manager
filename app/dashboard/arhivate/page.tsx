@@ -891,7 +891,7 @@ export default function LucrariArhivate() {
                       <div className="grid grid-cols-2 gap-4 text-sm">
                         <div className="flex items-center gap-2">
                           <FileText className="h-4 w-4 text-gray-400" />
-                          <span className="truncate">{lucrare.tipLucrareee}</span>
+                          <span className="truncate">{lucrare.tipLucrare}</span>
                         </div>
                         <div className="flex items-center gap-2">
                           <Wrench className="h-4 w-4 text-gray-400" />

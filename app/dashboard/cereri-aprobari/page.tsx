@@ -44,6 +44,7 @@ import {
 } from "@/lib/hr/overtime-duration"
 import { validateHrRequestPayload } from "@/lib/hr/request-validation"
 import { ReceiptListPanel } from "@/components/hr/receipt-list-panel"
+import { ShareImageButton } from "@/components/share-image-button"
 import {
   RECEIPT_NUMBER_MAX_LENGTH,
   formatLei,
@@ -578,12 +579,19 @@ export default function CereriAprobariPage() {
                           className="max-h-80 w-auto rounded border bg-muted/20 object-contain"
                         />
                       </a>
-                      <Button asChild variant="outline" size="sm">
-                        <a href={selected.payload.receiptPhotoUrl} target="_blank" rel="noopener noreferrer">
-                          <ExternalLink className="h-4 w-4 mr-2" />
-                          Deschide fotografia
-                        </a>
-                      </Button>
+                      <div className="flex flex-wrap gap-2">
+                        <Button asChild variant="outline" size="sm">
+                          <a href={selected.payload.receiptPhotoUrl} target="_blank" rel="noopener noreferrer">
+                            <ExternalLink className="h-4 w-4 mr-2" />
+                            Deschide fotografia
+                          </a>
+                        </Button>
+                        <ShareImageButton
+                          url={String(selected.payload.receiptPhotoUrl)}
+                          fileName={`Bon_${selected.payload.receiptNumber || "decont"}`}
+                          shareTitle={`Bonul nr. ${selected.payload.receiptNumber || ""}`.trim()}
+                        />
+                      </div>
                     </div>
                   ) : (
                     <div className="text-sm text-destructive">Lipsește fotografia bonului.</div>
