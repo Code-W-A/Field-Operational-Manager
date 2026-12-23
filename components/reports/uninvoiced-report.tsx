@@ -15,7 +15,7 @@ import { toast } from "@/hooks/use-toast"
 
 const ALL = "__all__"
 
-async function downloadFile(url: string) {
+export async function downloadFile(url: string) {
   const response = await fetch(url)
   if (!response.ok) {
     const body = await response.json().catch(() => null)

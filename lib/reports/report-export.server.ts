@@ -4,7 +4,8 @@ import ExcelJS from "exceljs"
 import { jsPDF } from "jspdf"
 import { presentAuditEvent } from "@/lib/reports/activity-presentation"
 import { formatBucharestDateTime } from "@/lib/reports/date-range"
-import type { AuditEvent, AuditValuePresentation, UninvoicedReportRow } from "@/lib/reports/types"
+import { formatBucharestDate, plainText, summarizeNoInvoiceReasons } from "@/lib/reports/no-invoice"
+import type { AuditEvent, AuditValuePresentation, NoInvoiceReportRow, UninvoicedReportRow } from "@/lib/reports/types"
 
 export type ReportExportFormat = "xlsx" | "pdf"
 
@@ -282,5 +283,143 @@ export function exportActivityPdf(rows: AuditEvent[], generatedAt: Date, periodL
       { label: "Detalii", width: 50, value: (row) => row.presentation?.description || row.summary },
       { label: "Modificări", width: 38, value: activityChanges },
     ],
+  })
+}
+
+// ── Tichete „Nu se facturează” ───────────────────────────────────────────────
+
+function noInvoiceCheckLines(row: NoInvoiceReportRow, level: "warning" | "info", bullet = "") {
+  return row.checks
+    .filter((check) => check.level === level)
+    .map((check) => `${bullet}${check.label}: ${check.detail}`)
+    .join("\n")
+}
+
+/** Categoria, plus textul original când spune altceva decât categoria. */
+function noInvoiceReasonCell(row: NoInvoiceReportRow) {
+  if (!row.reasonText || plainText(row.reasonText) === plainText(row.reasonLabel)) return row.reasonLabel
+  return `${row.reasonLabel}\n„${row.reasonText}”`
+}
+
+export const NO_INVOICE_XLSX_HEADER = [
+  "Nr. tichet",
+  "Client",
+  "Locație",
+  "Tip tichet",
+  "Echipament",
+  "Data intervenției",
+  "Status tichet",
+  "Arhivat la",
+  "Arhivat de",
+  "Tehnicieni",
+  "Motiv (categorie)",
+  "Motiv (text)",
+  "Semnale de verificat",
+  "Informații",
+  "Defect reclamat",
+  "Constatare la locație",
+  "Descriere intervenție",
+  "Piese în raport (lei, fără TVA)",
+  "Contract",
+  "Garanție",
+  "Intervenția următoare",
+  "Link tichet",
+]
+
+export async function exportNoInvoiceXlsx(
+  rows: NoInvoiceReportRow[],
+  generatedAt: Date,
+  filtersLabel: string,
+  baseUrl = "",
+) {
+  const workbook = new ExcelJS.Workbook()
+  workbook.creator = "Field Operational Manager"
+  workbook.created = generatedAt
+  const sheet = workbook.addWorksheet("Nu se facturează")
+  sheet.addRow(NO_INVOICE_XLSX_HEADER)
+  for (const row of rows) {
+    const link = `${baseUrl}${row.href}`
+    sheet.addRow([
+      row.ticketNumber,
+      row.client,
+      row.location,
+      row.workType,
+      row.equipment,
+      row.interventionDate,
+      row.workStatus,
+      row.archivedAt ? `${row.archivedApprox ? "≈ " : ""}${formatBucharestDateTime(row.archivedAt)}` : "—",
+      row.archivedBy,
+      row.technicians.join(", ") || "—",
+      row.reasonLabel,
+      row.reasonText || "—",
+      noInvoiceCheckLines(row, "warning") || "—",
+      noInvoiceCheckLines(row, "info") || "—",
+      row.details.defectReclamat,
+      row.details.constatare,
+      row.details.descriereInterventie,
+      row.details.productsTotal,
+      row.details.contract,
+      row.details.warranty,
+      row.details.nextIntervention,
+      baseUrl ? { text: link, hyperlink: link } : link,
+    ])
+  }
+  styleWorksheet(sheet, [14, 26, 30, 22, 30, 18, 14, 20, 20, 26, 26, 36, 60, 40, 36, 40, 50, 16, 24, 40, 44, 44])
+  sheet.getColumn(18).numFmt = "#,##0.00"
+
+  const flagged = rows.filter((row) => row.warningCount > 0).length
+  const summary = workbook.addWorksheet("Sumar pe motive")
+  summary.addRow(["Motiv", "Tichete", "Cu semnale de verificat"])
+  for (const item of summarizeNoInvoiceReasons(rows)) summary.addRow([item.label, item.count, item.warnings])
+  summary.addRow(["Total", rows.length, flagged])
+  styleWorksheet(summary, [42, 12, 24])
+  summary.getRow(summary.rowCount).font = { bold: true }
+
+  const info = workbook.addWorksheet("Informații")
+  info.addRows([
+    ["Raport", "Tichete „Nu se facturează”"],
+    ["Filtre", filtersLabel],
+    ["Generat la", formatBucharestDateTime(generatedAt)],
+    ["Număr rezultate", rows.length],
+    ["Cu semnale de verificat", flagged],
+    ["„≈” la Arhivat la", "Data arhivării nu a fost salvată pe tichet; e data ultimei modificări (ca în pagina Arhivate)."],
+  ])
+  info.getColumn(1).width = 26
+  info.getColumn(2).width = 100
+  return workbookToResult(workbook)
+}
+
+/** Coloanele PDF (A4 orizontal, 277 mm utili) — incluse în teste. */
+export const NO_INVOICE_PDF_COLUMNS: PdfColumn<NoInvoiceReportRow>[] = [
+  { label: "Tichet", width: 17, value: (row) => row.ticketNumber },
+  { label: "Client / locație", width: 48, value: (row) => [row.client, row.location].filter((value) => value && value !== "—").join("\n") },
+  { label: "Tip", width: 26, value: (row) => row.workType },
+  { label: "Intervenție", width: 22, value: (row) => row.interventionDate },
+  {
+    label: "Arhivat",
+    width: 30,
+    value: (row) => {
+      if (!row.archivedAt) return row.archived ? "—" : "Nearhivat"
+      // Fontul PDF-ului (Noto Sans) n-are „≈” și jsPDF l-ar omite fără eroare: în PDF scriem „aprox.”.
+      const date = `${row.archivedApprox ? "aprox. " : ""}${formatBucharestDate(row.archivedAt)}`
+      return row.archivedBy && row.archivedBy !== "—" ? `${date}\n${row.archivedBy}` : date
+    },
+  },
+  { label: "Tehnicieni", width: 28, value: (row) => row.technicians.join(", ") },
+  { label: "Motiv", width: 46, value: noInvoiceReasonCell },
+  {
+    label: "Semnale de verificat",
+    width: 60,
+    value: (row) => [noInvoiceCheckLines(row, "warning", "• "), noInvoiceCheckLines(row, "info", "(info) ")].filter(Boolean).join("\n"),
+  },
+]
+
+export function exportNoInvoicePdf(rows: NoInvoiceReportRow[], generatedAt: Date, filtersLabel: string) {
+  return renderTablePdf({
+    title: "Tichete „Nu se facturează”",
+    subtitle: filtersLabel,
+    generatedAt,
+    rows,
+    columns: NO_INVOICE_PDF_COLUMNS,
   })
 }

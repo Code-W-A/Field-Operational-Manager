@@ -4,6 +4,8 @@ import ExcelJS from "exceljs"
 import { presentAuditEvent } from "./activity-presentation"
 import { exportActivityPdf, exportActivityXlsx, exportUninvoicedPdf, exportUninvoicedXlsx, UNINVOICED_PDF_COLUMNS } from "./report-export.server"
 import type { AuditEvent, UninvoicedReportRow } from "./types"
+import { buildNoInvoiceRows } from "./no-invoice"
+import { exportNoInvoicePdf, exportNoInvoiceXlsx, NO_INVOICE_PDF_COLUMNS, NO_INVOICE_XLSX_HEADER } from "./report-export.server"
 
 const generatedAt = new Date("2026-08-01T09:00:00.000Z")
 const uninvoiced: UninvoicedReportRow[] = [{
@@ -106,4 +108,61 @@ test("exporturile PDF sunt documente multipaginabile valide", () => {
   assert.equal(second.body.subarray(0, 4).toString(), "%PDF")
   assert.ok(first.body.length > 1_000)
   assert.ok(second.body.length > 1_000)
+})
+
+const noInvoiceRows = buildNoInvoiceRows([
+  {
+    id: "n1", nrLucrare: "#300", client: "Șantier", locatie: "Hala", tipLucrare: "Intervenție contra cost",
+    statusFacturare: "Nu se facturează", motivNefacturare: "Client fidel, gratuit", statusLucrare: "Arhivată",
+    archivedAt: generatedAt, archivedBy: "Ana", dataInterventie: "01.08.2026 10:00",
+    raportSnapshot: { products: [{ name: "Filtru", quantity: 2, price: 50 }] },
+  },
+  { id: "n2", nrLucrare: "#301", client: "Beta", statusFacturare: "Nu se facturează", motivNefacturare: "Garantie", statusLucrare: "Arhivată", archivedAt: generatedAt },
+])
+
+test("exportul „Nu se facturează” XLSX are rândurile, sumarul pe motive și linkul tichetului", async () => {
+  const output = await exportNoInvoiceXlsx(noInvoiceRows, generatedAt, "Tichete arhivate", "https://fom.example")
+  const workbook = new ExcelJS.Workbook()
+  await workbook.xlsx.load(output.body as any)
+  assert.deepEqual(workbook.worksheets.map((sheet) => sheet.name), ["Nu se facturează", "Sumar pe motive", "Informații"])
+  const sheet = workbook.worksheets[0]
+  assert.equal(sheet.rowCount, 3)
+  const header = (sheet.getRow(1).values as ExcelJS.CellValue[]).slice(1).map(String)
+  assert.deepEqual(header, NO_INVOICE_XLSX_HEADER)
+  const cell = (label: string) => sheet.getRow(2).getCell(header.indexOf(label) + 1).value
+  assert.equal(cell("Nr. tichet"), "#300")
+  assert.equal(cell("Motiv (categorie)"), "Altul (text liber)")
+  assert.equal(cell("Motiv (text)"), "Client fidel, gratuit")
+  assert.match(String(cell("Semnale de verificat")), /Valoare în documente: .*100,00 lei[\s\S]*Contra cost/)
+  assert.equal(cell("Piese în raport (lei, fără TVA)"), 100)
+  const link = cell("Link tichet") as { text: string; hyperlink: string }
+  assert.equal(link.hyperlink, "https://fom.example/dashboard/arhivate/n1")
+  const summary = workbook.worksheets[1]
+  const summaryRow = (index: number) => (summary.getRow(index).values as ExcelJS.CellValue[]).slice(1)
+  assert.deepEqual(summaryRow(2), ["Garanție", 1, 0])
+  assert.deepEqual(summaryRow(3), ["Altul (text liber)", 1, 1])
+  assert.deepEqual(summaryRow(4), ["Total", 2, 1])
+  assert.equal(workbook.worksheets[2].getRow(2).getCell(2).value, "Tichete arhivate")
+})
+
+test("exportul „Nu se facturează” PDF folosește toată lățimea paginii", () => {
+  assert.equal(NO_INVOICE_PDF_COLUMNS.reduce((sum, column) => sum + column.width, 0), 277)
+  const reason = NO_INVOICE_PDF_COLUMNS.find((column) => column.label === "Motiv")!
+  assert.equal(reason.value(noInvoiceRows[0]), "Altul (text liber)\n„Client fidel, gratuit”")
+  assert.equal(reason.value(noInvoiceRows[1]), "Garanție")
+  const signals = NO_INVOICE_PDF_COLUMNS.find((column) => column.label === "Semnale de verificat")!
+  assert.match(signals.value(noInvoiceRows[0]), /^• Valoare în documente: [\s\S]*\n• Contra cost: /)
+  const archived = NO_INVOICE_PDF_COLUMNS.find((column) => column.label === "Arhivat")!
+  assert.match(archived.value(noInvoiceRows[0]), /^\d{2}\.\d{2}\.\d{4}\nAna$/)
+  const [approx] = buildNoInvoiceRows([
+    { id: "n3", nrLucrare: "#302", statusFacturare: "Nu se facturează", statusLucrare: "Arhivată", updatedAt: generatedAt },
+  ])
+  assert.match(archived.value(approx), /^aprox\. \d{2}\.\d{2}\.\d{4}$/)
+  // Noto Sans (fontul PDF-ului) n-are „≈”: jsPDF l-ar omite fără eroare.
+  for (const row of [...noInvoiceRows, approx]) {
+    for (const column of NO_INVOICE_PDF_COLUMNS) assert.doesNotMatch(column.value(row), /≈/)
+  }
+  const pdf = exportNoInvoicePdf(noInvoiceRows, generatedAt, "Tichete arhivate")
+  assert.equal(pdf.body.subarray(0, 4).toString(), "%PDF")
+  assert.ok(pdf.body.length > 1_000)
 })

@@ -3,6 +3,9 @@ export function mobileErrorCode(
   message: string,
   status = 0,
 ): string | undefined {
+  // First: the sentence contains a colleague's name, which could match any rule below.
+  if (/^Tichetul este completat de .+, care a scanat echipamentul/i.test(message))
+    return "TICKET_FILLED_BY_COLLEAGUE";
   if (/data.*invalid|dată.*invalid|ora.*invalid|oră.*invalid/i.test(message))
     return "DATE_INVALID";
   if (

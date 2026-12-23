@@ -6,11 +6,12 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation"
 import { DashboardHeader } from "@/components/dashboard-header"
 import { DashboardShell } from "@/components/dashboard-shell"
 import { EquipmentReport } from "@/components/equipment-report"
+import { NoInvoiceReport } from "@/components/reports/no-invoice-report"
 import { UninvoicedReport } from "@/components/reports/uninvoiced-report"
 import { UserActivityReport } from "@/components/reports/user-activity-report"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 
-const TAB_KEYS = ["uninvoiced", "activity", "equipment", "annual"] as const
+const TAB_KEYS = ["uninvoiced", "no-invoice", "activity", "equipment", "annual"] as const
 // Orele suplimentare stau doar în Resurse umane → Rapoarte HR.
 const HR_OVERTIME_HREF = "/dashboard/resurse-umane/rapoarte?tab=overtime"
 type TabKey = (typeof TAB_KEYS)[number]
@@ -52,8 +53,9 @@ export default function ReportsPage() {
       <DashboardHeader heading="Rapoarte" text="Generează și vizualizează rapoarte pentru echipamente și intervenții" />
 
       <Tabs value={activeTab} onValueChange={handleTabChange} className="w-full">
-        <TabsList className="grid h-auto w-full grid-cols-1 gap-1 md:grid-cols-4">
+        <TabsList className="grid h-auto w-full grid-cols-1 gap-1 md:grid-cols-5">
           <TabsTrigger value="uninvoiced">Tichete nefacturate</TabsTrigger>
+          <TabsTrigger value="no-invoice">Nu se facturează</TabsTrigger>
           <TabsTrigger value="activity">Activitate utilizator</TabsTrigger>
           <TabsTrigger value="equipment">Rapoarte per Echipament</TabsTrigger>
           <TabsTrigger value="annual">Analiză Anuală</TabsTrigger>
@@ -61,6 +63,10 @@ export default function ReportsPage() {
 
         <TabsContent value="uninvoiced" className="pt-4">
           <UninvoicedReport />
+        </TabsContent>
+
+        <TabsContent value="no-invoice" className="pt-4">
+          <NoInvoiceReport />
         </TabsContent>
 
         <TabsContent value="activity" className="pt-4">

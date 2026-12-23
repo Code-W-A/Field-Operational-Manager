@@ -1,16 +1,20 @@
 import { NextResponse, type NextRequest } from "next/server"
 import { RequireRoleError, requireVerifiedRole } from "@/lib/auth/require-role"
 import { parseActivityDateRange } from "@/lib/reports/date-range"
-import { uninvoicedExportBasename } from "@/lib/reports/export-filename"
+import { noInvoiceExportBasename, uninvoicedExportBasename } from "@/lib/reports/export-filename"
 import { writeServerAuditEvent } from "@/lib/reports/audit-writer.server"
+import { describeNoInvoiceFilters, parseNoInvoiceFilters } from "@/lib/reports/no-invoice"
 import {
   MAX_EXPORT_ROWS,
   loadAllActivityRows,
+  loadAllNoInvoiceRows,
   loadAllUninvoicedRows,
 } from "@/lib/reports/report-data.server"
 import {
   exportActivityPdf,
   exportActivityXlsx,
+  exportNoInvoicePdf,
+  exportNoInvoiceXlsx,
   exportUninvoicedPdf,
   exportUninvoicedXlsx,
   type ReportExportFormat,
@@ -64,6 +68,28 @@ export async function GET(request: NextRequest) {
         summary: `Export ${format.toUpperCase()} cu ${loaded.filteredRows.length} tichete nefacturate.`,
       })
       return downloadResponse(result, uninvoicedExportBasename(generatedAt))
+    }
+
+    if (reportType === "no-invoice") {
+      const filters = parseNoInvoiceFilters(params)
+      const loaded = await loadAllNoInvoiceRows(filters)
+      if (loaded.filteredRows.length > MAX_EXPORT_ROWS) {
+        return NextResponse.json({ error: `Exportul este limitat la ${MAX_EXPORT_ROWS} de rânduri.` }, { status: 400 })
+      }
+      const filtersLabel = describeNoInvoiceFilters(filters)
+      const result = format === "xlsx"
+        ? await exportNoInvoiceXlsx(loaded.filteredRows, generatedAt, filtersLabel, request.nextUrl.origin)
+        : exportNoInvoicePdf(loaded.filteredRows, generatedAt, filtersLabel)
+      await writeServerAuditEvent({
+        actorId: actor.uid,
+        module: "Rapoarte",
+        action: "Export raport",
+        entityType: "Raport",
+        entityId: "tichete-nu-se-factureaza",
+        entityLabel: "Tichete „Nu se facturează”",
+        summary: `Export ${format.toUpperCase()} cu ${loaded.filteredRows.length} tichete „Nu se facturează” (${filtersLabel}).`,
+      })
+      return downloadResponse(result, noInvoiceExportBasename(generatedAt))
     }
 
     if (reportType === "activity") {

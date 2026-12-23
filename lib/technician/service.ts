@@ -40,6 +40,10 @@ import {
   revisionEquipmentIds,
   equipmentFor,
   failureCauses,
+  otherScanner,
+  sameInterventionTexts,
+  ticketAuthorMessage,
+  WORK_STATUS,
   type Actor,
   type Command,
   type RecordData,
@@ -124,6 +128,29 @@ const localTime = (ms: number) =>
     hour12: false,
   }).format(new Date(ms));
 
+/**
+ * Name of the colleague who scanned this simple ticket and fills it in; null when the actor may write.
+ * A scanner who left the team (or can no longer work) blocks nobody: the dispatcher's way to hand
+ * the ticket over is to take them off it.
+ */
+async function ticketAuthor(
+  work: RecordData,
+  actor: Actor,
+  readUser: (uid: string) => Promise<RecordData | undefined>,
+): Promise<string | null> {
+  const scanner = otherScanner(work, actor);
+  if (!scanner) return null;
+  // The old web stored the name; the app stores the uid; an approval from the office is neither.
+  if (Array.isArray(work.tehnicieni) && work.tehnicieni.includes(scanner)) return scanner;
+  if (!/^[\w-]{1,160}$/.test(scanner)) return null;
+  const user = await readUser(scanner);
+  if (user?.role !== "tehnician" || user.disabled === true) return null;
+  const displayName = String(user.displayName || "");
+  return assigned(work, { uid: scanner, role: user.role, displayName })
+    ? displayName || "colegul tău"
+    : null;
+}
+
 export function technicianService(db: Firestore) {
   const workRef = (workId: string) => db.collection("lucrari").doc(id(workId));
   async function actor(uid: string): Promise<Actor> {
@@ -195,8 +222,17 @@ export function technicianService(db: Firestore) {
       w.mobileVersion =
         versionOf(w) || versionOf({ updatedAt: snap?.updateTime });
     });
+    const scanners = new Map<string, Promise<RecordData | undefined>>();
+    const readScanner = (scanner: string) => {
+      const known = scanners.get(scanner) ||
+        db.collection("users").doc(scanner).get().then((user) => user.data());
+      scanners.set(scanner, known);
+      return known;
+    };
     const clients: (RecordData & {id: string})[] = [];
     for (const w of works) {
+      const filledBy = await ticketAuthor(w, a, readScanner);
+      if (filledBy) w.mobileFilledBy = filledBy;
       const clientId = w.clientId || w.clientInfo?.id;
       let client: RecordData | undefined;
       if (clientId) {
@@ -408,6 +444,19 @@ export function technicianService(db: Firestore) {
             "Tichetul nu mai permite modificări.",
             409,
           );
+          const readUser = async (userId: string) =>
+            (await tx.get(db.collection("users").doc(userId))).data();
+          // One set of texts per simple ticket: only the technician who scanned it writes. Once the
+          // intervention is saved, a colleague may still collect the signatures, on the same texts.
+          const filledBy = await ticketAuthor(w, a, readUser);
+          check(
+            !filledBy ||
+              c.action === "verify" ||
+              (w.statusLucrare === WORK_STATUS.NO_SIGNATURE &&
+                ["intervention.save", "report.later", "report.finalize"].includes(c.action)),
+            ticketAuthorMessage(filledBy || ""),
+            403,
+          );
           let expected = c.baseVersion;
           if (c.predecessorId) {
             const prior = await tx.get(
@@ -475,15 +524,17 @@ export function technicianService(db: Firestore) {
               String(w.client || ""),
               String(w.locatie || ""),
             );
-            if (w.tipLucrare !== "Revizie") {
+            if (filledBy) {
+              // The colleague's scan only opens the ticket: who works on it, since when and its version stay.
+            } else if (w.tipLucrare !== "Revizie") {
               const [byName, byUid] = await Promise.all([
                 a.displayName ? tx.get(db.collection("lucrari").where("tehnicieni", "array-contains", a.displayName)) : Promise.resolve({ docs: [] }),
                 tx.get(db.collection("lucrari").where("technicianIds", "array-contains", a.uid)),
               ]);
-              check(
-                ![...byName.docs, ...byUid.docs].some(d => d.id !== snap.id && d.data().statusLucrare === "În lucru" && !d.data().installation?.schemaVersion && !d.data().raportGenerat && !d.data().timpPlecare && !d.data().anulat),
-                "Ai deja o intervenție în lucru.", 409,
-              );
+              const active = [...byName.docs, ...byUid.docs].filter(d => d.id !== snap.id && d.data().statusLucrare === "În lucru" && !d.data().installation?.schemaVersion && !d.data().raportGenerat && !d.data().timpPlecare && !d.data().anulat);
+              // A ticket filled in by a colleague is that colleague's active intervention, not this technician's.
+              for (const other of active)
+                check(await ticketAuthor(other.data(), a, readUser), "Ai deja o intervenție în lucru.", 409);
               Object.assign(patch, {
                 equipmentVerified: true,
                 equipmentVerifiedAt: w.equipmentVerifiedAt || c.occurredAt,
@@ -596,6 +647,11 @@ export function technicianService(db: Firestore) {
               "Verifică echipamentul înainte de intervenție.",
             );
             Object.assign(patch, interventionPatch({ ...w, ...c.payload }, w));
+            check(
+              !filledBy || sameInterventionTexts(w, { ...w, ...patch }),
+              ticketAuthorMessage(filledBy || ""),
+              403,
+            );
             if (validatedPhotos) patch.imaginiDefecte = validatedPhotos;
             if (c.action === "report.later" || c.action === "report.finalize") {
               if (w.tipLucrare === "Intervenție contra cost") {
@@ -729,21 +785,26 @@ export function technicianService(db: Firestore) {
               }
             }
           }
-          if (remoteSignatureContentChanged(w, patch)) patch.remoteSignatureEpoch = Number(w.remoteSignatureEpoch || 0) + 1;
-          offlineCommit?.();
-          // Same incidental effects as updateLucrare; reading notifications is handled separately.
-          Object.assign(patch, {
-            updatedAt: now,
-            notificationRead: false,
-            notificationReadBy: [],
-          });
-          tx.update(ref, patch);
+          const unchanged = !!filledBy && c.action === "verify";
+          if (!unchanged) {
+            if (remoteSignatureContentChanged(w, patch)) patch.remoteSignatureEpoch = Number(w.remoteSignatureEpoch || 0) + 1;
+            offlineCommit?.();
+            // Same incidental effects as updateLucrare; reading notifications is handled separately.
+            Object.assign(patch, {
+              updatedAt: now,
+              notificationRead: false,
+              notificationReadBy: [],
+            });
+            tx.update(ref, patch);
+          }
+          const version = unchanged ? expected : versionOf({ updatedAt: now });
           result = {
             id: snap.id,
-            version: versionOf({ updatedAt: now }),
+            version,
             work: serial({
               ...documentAfterPatch(w, patch),
-              mobileVersion: versionOf({ updatedAt: now }),
+              mobileVersion: version,
+              mobileFilledBy: filledBy,
             }),
           };
           if (["postpone", "report.finalize"].includes(c.action))

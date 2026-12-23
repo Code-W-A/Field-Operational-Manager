@@ -46,6 +46,8 @@ export type Work = ReadDocument<Lucrare<JsonTimestamp>> & {
   mobileClient?: MobileClientIdentity;
   mobileDataIssues?: string[];
   mobileClientUnavailable?: boolean;
+  /** The colleague who scanned and fills in this ticket; empty when the reader may write. */
+  mobileFilledBy?: string | null;
   mobileContact?: {
     location?: string;
     name?: string;

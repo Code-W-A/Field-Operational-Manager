@@ -10,11 +10,14 @@ import type {
   ActivityReportResponse,
   AuditChange,
   AuditEvent,
+  NoInvoiceFilters,
+  NoInvoiceReportResponse,
   ReportFacet,
   ReportUserOption,
   UninvoicedReportResponse,
   UninvoicedReportRow,
 } from "@/lib/reports/types"
+import { NO_INVOICE_WORK_FIELDS, applyNoInvoiceFilters, buildNoInvoiceRows } from "@/lib/reports/no-invoice"
 import { isUninvoicedWork, toUninvoicedReportRow } from "@/lib/reports/uninvoiced"
 
 const DEFAULT_PAGE_SIZE = 50
@@ -142,6 +145,39 @@ export async function getUninvoicedReport(params: {
     total: filteredRows.length,
     nextCursor: nextOffset < filteredRows.length ? encodeReportCursor(nextOffset) : null,
     generatedAt: generatedAt.toISOString(),
+    facets,
+  }
+}
+
+/**
+ * O singură citire a colecției `lucrari`, doar cu câmpurile raportului (fără semnături și poze);
+ * aceeași listă servește și la căutarea intervenției următoare și a tichetului/facturii din motiv.
+ */
+export async function loadAllNoInvoiceRows(filters: NoInvoiceFilters = {}) {
+  const generatedAt = new Date()
+  const snapshot = await adminDb.collection("lucrari").select(...NO_INVOICE_WORK_FIELDS).get()
+  const works = snapshot.docs.map((doc) => ({ id: doc.id, ...doc.data() }))
+  const allRows = buildNoInvoiceRows(works)
+  return { generatedAt, allRows, ...applyNoInvoiceFilters(allRows, filters) }
+}
+
+export async function getNoInvoiceReport(params: {
+  filters?: NoInvoiceFilters
+  cursor?: string | null
+  pageSize?: number
+}): Promise<NoInvoiceReportResponse> {
+  const { generatedAt, filteredRows, summary, facets } = await loadAllNoInvoiceRows(params.filters)
+  const offset = decodeReportCursor(params.cursor)
+  const pageSize = Math.min(Math.max(1, params.pageSize || DEFAULT_PAGE_SIZE), MAX_PAGE_SIZE)
+  const rows = filteredRows.slice(offset, offset + pageSize)
+  const nextOffset = offset + rows.length
+
+  return {
+    rows,
+    total: filteredRows.length,
+    nextCursor: nextOffset < filteredRows.length ? encodeReportCursor(nextOffset) : null,
+    generatedAt: generatedAt.toISOString(),
+    summary,
     facets,
   }
 }
