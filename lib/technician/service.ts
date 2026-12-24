@@ -39,6 +39,7 @@ import {
   emptyBundle,
   revisionEquipmentIds,
   equipmentFor,
+  asksFailureCause,
   failureCauses,
   otherScanner,
   sameInterventionTexts,
@@ -663,8 +664,11 @@ export function technicianService(db: Firestore) {
                   o.id ===
                   (patch.cauzaPrincipalaDefectId || w.cauzaPrincipalaDefectId),
               );
-              check(cause, "Selectează cauza principală a defectului.");
-              patch.cauzaPrincipalaDefect = cause.label;
+              check(
+                cause || !asksFailureCause(w),
+                "Selectează cauza principală a defectului.",
+              );
+              if (cause) patch.cauzaPrincipalaDefect = cause.label;
               if (w.tipLucrare === "Revizie") {
                 const revisions = await tx.get(ref.collection("revisions"));
                 check(

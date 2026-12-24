@@ -4,6 +4,7 @@ import {
   type Transaction,
 } from "firebase-admin/firestore";
 import {
+  asksFailureCause,
   assigned,
   failureCauses,
   revisionEquipmentIds,
@@ -164,7 +165,10 @@ export async function sourceDocument(
     const cause = failureCauses(settings).find(
       (c) => c.id === w.cauzaPrincipalaDefectId,
     );
-    check(cause, "Selectează cauza principală a defectului.");
+    check(
+      cause || !asksFailureCause(w),
+      "Selectează cauza principală a defectului.",
+    );
     const client = await clientSnapshot(db, tx, w);
     let revisions: Data[] = [];
     if (w.tipLucrare === "Revizie") {
@@ -188,7 +192,7 @@ export async function sourceDocument(
     const document = clean({
       ...pick(w, REPORT_KEYS),
       products: validateProducts(w.products || []),
-      cauzaPrincipalaDefect: cause.label,
+      ...(cause ? { cauzaPrincipalaDefect: cause.label } : {}),
       clientSnapshot: client,
       numarRaport: w.nrLucrare || w.numarRaport || t.workId,
       mobileRevisionSnapshot: revisions,

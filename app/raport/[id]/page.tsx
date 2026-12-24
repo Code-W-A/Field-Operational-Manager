@@ -34,7 +34,7 @@ import { Textarea } from "@/components/ui/textarea"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { generateRevisionOperationsPDF } from "@/lib/pdf/revision-operations"
 import { useTargetList } from "@/hooks/use-settings"
-import { failureCauseOptionsFromSettings, resolveFailureCauseLabel } from "@/lib/utils/failure-causes"
+import { asksFailureCause, failureCauseOptionsFromSettings, resolveFailureCauseLabel } from "@/lib/utils/failure-causes"
 import { ensureAutoCheckOut } from "@/lib/attendance/auto-pontaj"
 import { logPontajAutoStopSkipped } from "@/lib/attendance/pontaj-audit-log"
 
@@ -619,7 +619,7 @@ export default function RaportPage({ params }: { params: Promise<{ id: string }>
       cauzaPrincipalaDefectId,
       cauzaPrincipalaDefect,
     )
-    if (!cauzaPrincipalaDefectId || !failureCauseLabel) {
+    if (asksFailureCause(tichet) && (!cauzaPrincipalaDefectId || !failureCauseLabel)) {
       toast({
         title: "Câmpuri obligatorii",
         description: "Selectați cauza principală a defectului înainte de generarea raportului.",
@@ -888,7 +888,7 @@ export default function RaportPage({ params }: { params: Promise<{ id: string }>
         cauzaPrincipalaDefectId,
         cauzaPrincipalaDefect,
       )
-      if (!cauzaPrincipalaDefectId || !failureCauseLabel) {
+      if (asksFailureCause(tichet) && (!cauzaPrincipalaDefectId || !failureCauseLabel)) {
         toast({
           title: "Câmpuri obligatorii",
           description: "Selectați cauza principală a defectului înainte de închiderea intervenției.",
@@ -2094,12 +2094,15 @@ export default function RaportPage({ params }: { params: Promise<{ id: string }>
                   <p>{lucrare?.defectReclamat || "Nu a fost specificat"}</p>
                 </div>
 
-                <Separator />
-
-                <div>
-                  <h3 className="font-medium text-gray-500">Cauză principală defect</h3>
-                  <p>{lucrare?.raportSnapshot?.cauzaPrincipalaDefect || lucrare?.cauzaPrincipalaDefect || "Nu a fost specificată"}</p>
-                </div>
+                {asksFailureCause(lucrare) && (
+                  <>
+                    <Separator />
+                    <div>
+                      <h3 className="font-medium text-gray-500">Cauză principală defect</h3>
+                      <p>{lucrare?.raportSnapshot?.cauzaPrincipalaDefect || lucrare?.cauzaPrincipalaDefect || "Nu a fost specificată"}</p>
+                    </div>
+                  </>
+                )}
 
                 {lucrare?.textReinterventie && (
                   <>
@@ -2130,30 +2133,34 @@ export default function RaportPage({ params }: { params: Promise<{ id: string }>
                 <Separator />
 
         
-                <div className="space-y-2">
-                  <Label htmlFor="cauzaPrincipalaDefect">Cauză principală defect *</Label>
-                  <Select
-                    value={cauzaPrincipalaDefectId}
-                    onValueChange={(value) => {
-                      setCauzaPrincipalaDefectId(value)
-                      setCauzaPrincipalaDefect(resolveFailureCauseLabel(failureCauseOptions, value))
-                    }}
-                    disabled={isSubmitting || tichet?.raportDataLocked}
-                  >
-                    <SelectTrigger id="cauzaPrincipalaDefect">
-                      <SelectValue placeholder="Selectați cauza principală" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {failureCauseOptions.map((option) => (
-                        <SelectItem key={option.id} value={option.id}>
-                          {option.label}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
+                {asksFailureCause(tichet) && (
+                  <>
+                    <div className="space-y-2">
+                      <Label htmlFor="cauzaPrincipalaDefect">Cauză principală defect *</Label>
+                      <Select
+                        value={cauzaPrincipalaDefectId}
+                        onValueChange={(value) => {
+                          setCauzaPrincipalaDefectId(value)
+                          setCauzaPrincipalaDefect(resolveFailureCauseLabel(failureCauseOptions, value))
+                        }}
+                        disabled={isSubmitting || tichet?.raportDataLocked}
+                      >
+                        <SelectTrigger id="cauzaPrincipalaDefect">
+                          <SelectValue placeholder="Selectați cauza principală" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {failureCauseOptions.map((option) => (
+                            <SelectItem key={option.id} value={option.id}>
+                              {option.label}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
 
-                <Separator />
+                    <Separator />
+                  </>
+                )}
 
                 <ProductTableForm 
                   products={products} 

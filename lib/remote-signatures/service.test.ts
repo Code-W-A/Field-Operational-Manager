@@ -270,6 +270,33 @@ test("revision: freezes checklist rows and all stopped equipment intervals", asy
     undefined,
   );
 });
+test("revision: no defect cause is needed for e-mail signing; an intervention still needs one", async () => {
+  const { cauzaPrincipalaDefectId: _cause, ...withoutCause } = initial;
+  const work = db.doc("lucrari/work");
+  await work.set(withoutCause);
+  await assert.rejects(create(), /Selectează cauza principală a defectului/);
+  assert.equal(messages.length, 0);
+  await work.set({
+    ...withoutCause,
+    tipLucrare: "Revizie",
+    equipmentIds: ["eq"],
+    revision: { equipmentStatus: { eq: "done" } },
+    revisionEquipmentTimes: {
+      eq: { startIso: initial.timpSosire, endIso: initial.timpPlecare },
+    },
+  });
+  await db
+    .doc("lucrari/work/revisions/eq")
+    .set({ sections: [{ name: "Test", operations: [{ checked: true }] }] });
+  const r = await create();
+  await submit(r);
+  await service.confirm(r!.id, credentials(r, "confirm").token, true);
+  const w = (await work.get()).data()!;
+  assert.equal(w.statusLucrare, "Finalizat");
+  assert.equal(w.raportSnapshot.semnaturaBeneficiar, png);
+  for (const kept of [w, w.raportSnapshot])
+    assert.deepEqual(Object.keys(kept).filter((key) => /cauza/i.test(key)), []);
+});
 test("installation sheet closes only the sheet, preserves timing and signatures", async () => {
   await installation();
   const r = await create("sheet");

@@ -15,6 +15,13 @@ export const FALLBACK_FAILURE_CAUSES: FailureCauseOption[] = [
   { id: "alta-cauza", label: "Altă cauză" },
 ]
 
+/**
+ * A revision checks the equipment: there is no defect to name the cause of, so its report does
+ * not ask for one. Apps that still send it are accepted.
+ */
+export const asksFailureCause = (work: { tipLucrare?: unknown } | null | undefined) =>
+  work?.tipLucrare !== "Revizie"
+
 export function failureCauseOptionsFromSettings(settings: Setting[] | undefined): FailureCauseOption[] {
   const options = (settings || [])
     .map((setting) => ({

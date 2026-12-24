@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs"
 import { createContext, runInContext } from "node:vm"
 import ts from "typescript"
 import { ticketExitHref } from "@/lib/navigation/ticket-origin"
+import { asksFailureCause, FALLBACK_FAILURE_CAUSES, resolveFailureCauseLabel } from "@/lib/utils/failure-causes"
 
 // Execute the real handlers with isolated API/PDF dependencies. This regression
 // spans the page's saved state, generator props, error callback and retry path.
@@ -48,7 +49,7 @@ function fixture(initial: Record<string, unknown> = {}, source: string | null = 
     reportActionLock: { current: false }, isSubmitting: false, isFinalizingLater: false,
     lucrare: original, tichet: original, updatedLucrare: updated,
     validatePaid: () => true, paidDraft: false,
-    resolveFailureCauseLabel: () => "Uzură", failureCauseOptions: [],
+    asksFailureCause, resolveFailureCauseLabel: () => "Uzură", failureCauseOptions: [],
     cauzaPrincipalaDefectId: "uzura", cauzaPrincipalaDefect: "Uzură",
     techSignatureData: null, clientSignatureData: null,
     techSignatureRef: { current: null }, clientSignatureRef: { current: null },
@@ -163,4 +164,46 @@ test("Dashboard report returns to its origin after PDF success and stays on gene
   f.failPdf(false)
   await f.retry()
   assert.deepEqual(f.calls.routes, ["/dashboard"])
+})
+
+for (const role of ["tehnician", "admin"]) {
+  test(`a revision report needs no defect cause; the other types still do (${role})`, async () => {
+    for (const tipLucrare of ["Revizie", "Intervenție contra cost", "Predare"]) {
+      const f = fixture({ tipLucrare })
+      const sent: Record<string, unknown>[] = []
+      const toasts: string[] = []
+      const save = async (payload: Record<string, unknown>) => {
+        sent.push(payload)
+        return { work: { raportGenerat: true, raportDataLocked: true, statusLucrare: "Finalizat" } }
+      }
+      Object.assign(f.context, {
+        userData: { role },
+        // Nothing chosen, with the real label lookup.
+        resolveFailureCauseLabel, failureCauseOptions: FALLBACK_FAILURE_CAUSES,
+        cauzaPrincipalaDefectId: "", cauzaPrincipalaDefect: "",
+        technicianCommand: (_action: string, _id: string, payload: Record<string, unknown>) => save(payload),
+        updateLucrare: (_id: string, data: Record<string, unknown>) => save(data),
+        toast: (value: { description: string }) => toasts.push(value.description),
+      })
+      await f.submit()
+      const refused = "Selectați cauza principală a defectului înainte de generarea raportului."
+      assert.equal(toasts.includes(refused), tipLucrare !== "Revizie", tipLucrare)
+      assert.equal(sent.length, tipLucrare === "Revizie" ? 1 : 0, tipLucrare)
+      // Firestore refuses undefined values, and the page would then lose the report.
+      if (sent[0]) assert.deepEqual([sent[0].cauzaPrincipalaDefectId, sent[0].cauzaPrincipalaDefect || ""], ["", ""])
+      assert.equal(f.context.isSubmitting, tipLucrare === "Revizie", tipLucrare)
+    }
+  })
+}
+
+test("the page shows the defect cause, as a field or as text, only where the report asks for it", () => {
+  const shown = find(page, n =>
+    (ts.isJsxOpeningElement(n) && n.tagName.getText(page) === "Label" && /htmlFor="cauzaPrincipalaDefect"/.test(n.getText(page)))
+    || (ts.isJsxText(n) && /^\s*Cauză principală defect\s*$/.test(n.getText(page))))
+  assert.equal(shown.length, 2, "The field and the read-only text")
+  for (const node of shown) {
+    let guard: ts.Node | undefined = node
+    while (guard && !(ts.isBinaryExpression(guard) && /^asksFailureCause\((lucrare|tichet)\)$/.test(guard.left.getText(page)))) guard = guard.parent
+    assert.ok(guard, `Not guarded: ${node.getText(page)}`)
+  }
 })

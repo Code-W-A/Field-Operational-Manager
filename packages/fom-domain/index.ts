@@ -400,7 +400,7 @@ export function targetVariables(settings: RecordData[], target: string) {
     (s) => s.type === "variable" && roots.some((r) => s.parentId === r.id),
   );
 }
-export { FALLBACK_FAILURE_CAUSES as FALLBACK_CAUSES } from "./failure-causes";
+export { asksFailureCause, FALLBACK_FAILURE_CAUSES as FALLBACK_CAUSES } from "./failure-causes";
 import { failureCauseOptionsFromSettings } from "./failure-causes";
 
 export function failureCauses(settings: RecordData[]) {
