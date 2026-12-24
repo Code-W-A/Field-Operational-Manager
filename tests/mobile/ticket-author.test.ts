@@ -2,7 +2,11 @@ import { test, before, beforeEach, after } from "node:test";
 import assert from "node:assert/strict";
 import { initializeApp, deleteApp } from "firebase-admin/app";
 import { getFirestore, Timestamp } from "firebase-admin/firestore";
+import { jsPDF } from "jspdf";
+import { buildAutoDevizProducts } from "../../lib/deviz/auto-deviz";
+import { sumTechnicianReportHours } from "../../lib/hr/report-worked-hours";
 import { mobileService } from "../../lib/mobile/service";
+import { renderServiceReport } from "../../lib/pdf/service-report";
 import { mobileErrorCode } from "../../packages/fom-domain/error-codes";
 import { versionOf } from "../../packages/fom-domain";
 
@@ -219,6 +223,69 @@ test("once saved, the colleague may collect signatures but not change the texts"
   assert.equal(signed.work.constatareLaLocatie, "Constatare unu");
   assert.equal(signed.work.raportSnapshot.descriereInterventie, "Descriere unu");
   assert.deepEqual(signed.work.tehnicieni, TEAM, "Both stay on the ticket for head-count and time");
+});
+
+/** Every line of text written in the report the client receives. */
+async function reportLines(work: any) {
+  const lines: string[] = [];
+  const event: [string, (this: jsPDF) => void] = ["initialized", function () {
+    const original = this.text;
+    this.text = function (this: jsPDF, ...args: any[]) {
+      lines.push(...[args[0]].flat().map(String));
+      return (original as any).apply(this, args);
+    } as typeof original;
+  }];
+  (jsPDF.API.events as any).push(event);
+  try {
+    await renderServiceReport(work, { readOnly: true, image: async () => null, revisions: async () => [] });
+  } finally {
+    const events = jsPDF.API.events as any;
+    events.splice(events.indexOf(event), 1);
+  }
+  return lines;
+}
+
+test("the colleague who does not write still counts: worked hours, automatic quote, participants on the report", async () => {
+  const ways: Record<string, (id: string) => Promise<unknown>> = {
+    "never opens the ticket": (id) => send(ONE, "report.finalize", id, report("unu")),
+    "scans it too": async (id) => {
+      await scan(TWO, id);
+      await send(ONE, "report.finalize", id, report("unu"));
+    },
+    "collects the signatures later": async (id) => {
+      await send(ONE, "report.later", id, report("unu"));
+      await send(TWO, "report.finalize", id, report("unu"));
+    },
+  };
+  for (const [way, finish] of Object.entries(ways)) {
+    const id = `author-count-${Object.keys(ways).indexOf(way)}`;
+    await ticket(id);
+    await scan(ONE, id);
+    // They arrived two and a half hours ago.
+    const arrived = new Date(Date.now() - 150 * 60000);
+    await ref(id).update({ timpSosire: arrived.toISOString(), updatedAt: Timestamp.now() });
+    await finish(id);
+
+    const monthKey = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Bucharest" }).format(arrived).slice(0, 7);
+    for (const name of TEAM) {
+      // The timesheet reads the tickets of each technician by name.
+      const found = await db.collection("lucrari").where("tehnicieni", "array-contains", name).get();
+      const reports = found.docs.filter((doc) => doc.id === id).map((doc) => ({ ...doc.data(), id: doc.id }));
+      assert.equal(sumTechnicianReportHours({ monthKey, names: [name], reports }).hours, 2.5, `${way}: ${name}`);
+    }
+    const work = await stored(id);
+    const quote = buildAutoDevizProducts({
+      durationText: work.raportSnapshot.durataInterventie,
+      techniciansCount: work.tehnicieni.length,
+    });
+    // Half an hour is included in the visit; the other two hours count for both people.
+    assert.deepEqual(quote.breakdown, { totalMinutes: 150, extraMinutes: 120, techCount: 2, billableHours: 4 }, way);
+
+    const lines = await reportLines({ ...work, id });
+    assert(lines.includes(TEAM.join(", ")), `${way}: both on the report`);
+    assert(lines.some((line) => line.includes("Descriere unu")), `${way}: the scanner's text`);
+    assert.equal(work.constatareLaLocatie, "Constatare unu", way);
+  }
 });
 
 test("the dispatcher hands the ticket over by taking the scanner off it", async () => {
