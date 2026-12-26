@@ -2,6 +2,7 @@
 
 import { toDateSafe } from "@/lib/utils/time-format"
 import { resolveLocationWithinClient, ticketContactOptions } from "@/firebase-functions/src/client-ticket-sync"
+import type { ReportProduct } from "@/packages/fom-domain/validation"
 
 export function normalizeEmail(raw?: any): string {
   let value = String(raw ?? "")
@@ -58,6 +59,20 @@ export function resolveRecipientEmailForLocation(client: any, work: any): string
 
 export function buildPricingConditions(payment: string, delivery: string, installation: string): string[] {
   return [`Plata: ${payment}`, `Livrare: ${delivery}`, `Instalare: ${installation}`]
+}
+
+/** The discount as it is typed: without a number, there is none. */
+export function discountPercent(typed: string): number {
+  return parseFloat(typed.replace(",", ".")) || 0
+}
+
+/** Saved rows as the editors need them: the older ones may have no id or total. */
+export function editorProducts(products: unknown): ReportProduct[] {
+  return (Array.isArray(products) ? products : []).map((product, index) => ({
+    ...product,
+    id: product.id || `product-${index}`,
+    total: product.total ?? product.quantity * product.price,
+  }))
 }
 
 export function triggerBlobDownload(blob: Blob, fileName: string): void {

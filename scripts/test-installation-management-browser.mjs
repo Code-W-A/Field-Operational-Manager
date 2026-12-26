@@ -196,6 +196,28 @@ try {
     checks++;
     await page.close();
   }
+  for (const kind of ["ofertă", "deviz"]) {
+    const page = await fixture("dispecer", true, true, 1280, {
+      necesitaOferta: true,
+    });
+    await page.evaluate(() => (window.saveDelay = 250));
+    await page.getByLabel("Comentarii ofertă").fill(`Scris înainte de ${kind}`);
+    // The click that opens the editor is also the one that leaves the comments, which are then saved.
+    await page
+      .getByRole("button", { name: `Editor ${kind}`, exact: true })
+      .click();
+    await expect(
+      page.getByRole("dialog", { name: `Editor ${kind} existent` }),
+    ).toBeVisible();
+    await expect
+      .poll(() => page.evaluate(() => window.work.comentariiOferta))
+      .toBe(`Scris înainte de ${kind}`);
+    await expect(page.getByLabel("Comentarii ofertă")).toHaveValue(
+      `Scris înainte de ${kind}`,
+    );
+    checks++;
+    await page.close();
+  }
   for (const role of ["tehnician", "client"]) {
     const page = await fixture(role, true);
     await expect(

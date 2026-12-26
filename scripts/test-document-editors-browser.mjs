@@ -1,0 +1,760 @@
+/**
+ * A ticket's offer and deviz editors: the same floating window, with the buttons in the same places.
+ * Real editors and styles over a page that keeps changing, as the ticket page does; the external
+ * services are simulated. Usage: node scripts/test-document-editors-browser.mjs [part of a name]
+ */
+import { build } from 'esbuild'
+import { chromium, expect } from '@playwright/test'
+import { createServer } from 'node:http'
+import { mkdirSync, readFileSync } from 'node:fs'
+import path from 'node:path'
+import postcss from 'postcss'
+import tailwind from 'tailwindcss'
+import loadConfig from 'tailwindcss/loadConfig.js'
+
+const root = process.cwd()
+const SHOTS = path.join(root, 'test-results/document-editors')
+const DESKTOP = { width: 1728, height: 950 }
+const LAPTOP = { width: 1280, height: 720 }
+const PHONE = { width: 360, height: 740 }
+
+const mocks = {
+  '@/lib/firebase/config': `export const db = null; export const auth = { currentUser: null }; export const storage = null;`,
+  '@/lib/firebase/firestore': `
+    const wait = () => new Promise(resolve => setTimeout(resolve, window.fixture.delay));
+    const read = async kind => {
+      const found = structuredClone(window.fixture[kind]);
+      await wait();
+      if (window.fixture.offline) throw new Error('offline');
+      window.fixture.reads.push(kind);
+      return found;
+    };
+    export const getLucrareById = () => read('work');
+    export const getClientById = () => read('client');
+    export const updateLucrare = async (id, data) => {
+      await wait(); // reads the ticket first, as the real one
+      await wait();
+      window.fixture.writes.push(data);
+      for (const [key, value] of Object.entries(data))
+        window.fixture.work[key] = value?.__append ? [...(window.fixture.work[key] || []), ...value.__append] : value;
+    };
+    export const addUserLogEntry = async () => {};
+  `,
+  '@/lib/installations/management-client': `export const workArrayUnion = (...values) => ({ __append: values });`,
+  '@/contexts/AuthContext': `const userData = { uid: 'test', displayName: 'Dispecer Test' }; export const useAuth = () => ({ userData: { ...userData, role: window.fixture.role } });`,
+  '@/hooks/use-toast': `
+    import { toast as show, useToast } from ${JSON.stringify(path.join(root, 'hooks/use-toast.ts'))};
+    export { useToast };
+    export const toast = value => { window.fixture.toasts.push(value.title); return show(value); };
+  `,
+  '@/hooks/use-settings': `
+    import { useSyncExternalStore } from 'react';
+    const watch = notify => { addEventListener('settings', notify); return () => removeEventListener('settings', notify); };
+    const terms = [{ id: '1', name: '100% avans' }, { id: '2', name: '50% avans, 50% la finalizare' }];
+    export const useTargetList = id => ({ items: id.includes('payment') ? terms : [] });
+    export const useTargetValue = id => ({ value: useSyncExternalStore(watch, () => window.fixture.settings[id]) });
+  `,
+  '@/lib/settings/offer-vat': `export const DEFAULT_OFFER_VAT_PERCENT = 21; export const getDefaultOfferVatPercent = async () => 21;`,
+  '@/lib/utils/offer-pdf': `
+    export const generateOfferPdf = async input => {
+      window.fixture.pdfs.push(structuredClone(input));
+      await new Promise(resolve => setTimeout(resolve, window.fixture.delay));
+      return new Blob(['pdf'], { type: 'application/pdf' });
+    };
+    export const generateDevizPdf = generateOfferPdf;
+    export const devizPdfFileName = input => 'Deviz ' + input.numarRaport + '-' + input.offerNumber + '.pdf';
+  `,
+}
+
+const entry = `
+  import React from 'react';
+  import { createRoot } from 'react-dom/client';
+  import { OfferEditorDialog } from './app/dashboard/lucrari/[id]/offer-editor-dialog';
+  import { DevizEditorDialog } from './app/dashboard/lucrari/[id]/deviz-editor-dialog';
+  import { useTicketTexts } from './app/dashboard/lucrari/[id]/use-ticket-texts';
+  import { Toaster } from './components/ui/toaster';
+  const row = (id, name, quantity, price) => ({ id, name, um: 'buc', quantity, price, total: quantity * price });
+  const older = [row('a', 'Deplasare', 1, 356)];
+  const latest = [row('a', 'Deplasare', 1, 356), row('b', 'Manopera', 4, 240), row('c', 'Cabluri', 2, 482)];
+  const conditions = ['Plata: 100% avans', 'Livrare: 2 zile', 'Instalare: la livrare'];
+  const versions = [
+    { savedAt: '2026-12-22T13:30:47.000Z', savedBy: 'Dispecer Test', total: 320.4, products: older },
+    { savedAt: '2026-12-22T13:31:45.000Z', savedBy: 'Dispecer Test', total: 2280, products: latest },
+  ];
+  window.row = row;
+  window.fixture = {
+    work: {
+      id: 'ticket', numarRaport: '000101', clientId: 'client', locationId: 'location', client: 'Client Demo SRL', persoanaContact: 'Contact Demo',
+      locatie: 'Sediu Demo', echipament: 'Ușă demo', preluatDispecer: true, preluatDe: 'Dispecer Test', durataInterventie: '02:30', tehnicieni: ['Unu', 'Doi'],
+      products: latest, conditiiOferta: conditions, offerVersions: versions, devizProducts: latest, devizVersions: versions,
+    },
+    client: { id: 'client', nume: 'Client Demo SRL', locatii: [{ id: 'location', nume: 'Sediu Demo', persoaneContact: [{ nume: 'Contact Demo', email: 'contact@example.test' }] }] },
+    settings: { 'deviz.baseVisitPrice': 356, 'deviz.laborHourlyPrice': 240 }, role: 'admin', delay: 20, reads: [], writes: [], toasts: [], pdfs: [],
+    ...window.changes,
+  };
+  Object.assign(window.fixture.work, window.workChanges);
+  const Tabs = React.lazy(() => import('@/components/ui/tabs').then(({ Tabs, TabsList, TabsTrigger, TabsContent }) => ({ default: () =>
+    <Tabs defaultValue="detalii"><TabsList><TabsTrigger value="detalii">Detalii</TabsTrigger><TabsTrigger value="interventie">Intervenție</TabsTrigger></TabsList>
+      <TabsContent value="detalii">Detalii tichet</TabsContent><TabsContent value="interventie">Intervenție tichet</TabsContent></Tabs> })));
+  // As the ticket page: every change in it gives the editors new props.
+  function Page() {
+    const [work, setWork] = React.useState(window.fixture.work);
+    const { textField, readTicket } = useTicketTexts(work, setWork);
+    const [open, setOpen] = React.useState({});
+    window.openEditor = kind => setOpen(now => ({ ...now, [kind]: true }));
+    window.refreshPage = () => setWork(structuredClone(window.fixture.work));
+    const editor = kind => ({ lucrareId: 'ticket', open: !!open[kind], onOpenChange: value => { setOpen(now => ({ ...now, [kind]: value })); if (!value) readTicket('ticket').then(setWork, () => {}); }, presetLocationLabel: 'Sediu Demo — Strada Test 1' });
+    return <div style={{ height: 3000, padding: 16 }}>
+      <textarea aria-label="Comentarii ofertă" {...textField('comentariiOferta')} />
+      <React.Suspense><Tabs /></React.Suspense>
+      <OfferEditorDialog {...editor('offer')} initialProducts={work.products || []} />
+      <DevizEditorDialog {...editor('deviz')} initialProducts={Array.isArray(work.devizProducts) ? work.devizProducts : []} />
+      <Toaster />
+    </div>;
+  }
+  const app = createRoot(document.getElementById('root'));
+  window.leavePage = () => app.render(<p>Altă pagină</p>);
+  window.enterPage = () => app.render(<Page />);
+  window.enterPage();
+`
+
+const bundle = await build({
+  stdin: { contents: entry, resolveDir: root, loader: 'tsx' },
+  bundle: true, write: false, metafile: true, platform: 'browser', format: 'iife', jsx: 'automatic',
+  tsconfig: path.join(root, 'tsconfig.json'), define: { 'process.env.NODE_ENV': '"development"' },
+  plugins: [{ name: 'external-services', setup(builder) {
+    builder.onResolve({ filter: /.*/ }, args => mocks[args.path] ? { path: args.path, namespace: 'mock' } : undefined)
+    builder.onLoad({ filter: /.*/, namespace: 'mock' }, args => ({ contents: mocks[args.path], loader: 'js', resolveDir: root }))
+  } }],
+})
+const sources = Object.keys(bundle.metafile.inputs).filter(file => /\.tsx?$/.test(file) && !file.includes('node_modules'))
+const css = await postcss([tailwind({
+  ...loadConfig(path.join(root, 'tailwind.config.ts')),
+  content: sources.map(file => ({ raw: readFileSync(path.join(root, file), 'utf8'), extension: 'tsx' })),
+})]).process(readFileSync(path.join(root, 'app/globals.css'), 'utf8'), { from: undefined })
+
+const files = { '/app.js': ['text/javascript', bundle.outputFiles[0].text], '/app.css': ['text/css', css.css] }
+const server = createServer((request, response) => {
+  const [type, body] = files[request.url] || ['text/html', '<!doctype html><html lang="ro"><head><meta name="viewport" content="width=device-width"><link rel="stylesheet" href="/app.css"></head><body><div id="root"></div><script src="/app.js"></script></body></html>']
+  response.setHeader('Content-Type', `${type}; charset=utf-8`)
+  response.end(body)
+})
+await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+const browser = await chromium.launch({ headless: true, channel: process.env.PLAYWRIGHT_CHANNEL || 'chrome' })
+mkdirSync(SHOTS, { recursive: true })
+
+const KINDS = ['offer', 'deviz']
+const TITLE = { offer: 'Editor ofertă', deviz: 'Editor deviz' }
+const SEND = { offer: 'Trimite ofertă', deviz: 'Trimite deviz' }
+const UNSAVED = { offer: 'Salvați modificările înainte de trimiterea ofertei.', deviz: 'Salvați modificările înainte de trimiterea devizului.' }
+const NAME = 'Denumire produs sau serviciu'
+
+/** A page with the ticket behind the editors. `work` and `changes` alter the ticket and the simulated services. */
+async function ticket({ viewport = DESKTOP, work = {}, changes = {} } = {}) {
+  const page = await browser.newPage({ viewport, ...(viewport === PHONE && { isMobile: true, hasTouch: true }) })
+  page.problems = []
+  page.on('pageerror', error => page.problems.push(error.message))
+  page.on('console', message => { if (['error', 'warning'].includes(message.type())) page.problems.push(message.text()) })
+  await page.route('**/api/**', route => route.fulfill({ json: { success: true, acceptUrl: 'https://example.test/a', rejectUrl: 'https://example.test/r', messageId: '<test@example.test>' } }))
+  await page.addInitScript(values => Object.assign(window, values), { changes, workChanges: work })
+  await page.goto(`http://127.0.0.1:${server.address().port}`)
+  await page.getByRole('tab', { name: 'Detalii' }).waitFor()
+  return page
+}
+
+const editor = (page, kind) => page.getByRole('dialog', { name: TITLE[kind], exact: true })
+const fixture = (page, read) => page.evaluate(read)
+const button = (window_, name) => window_.getByRole('button', { name, exact: true })
+/** What this browser keeps for a document that is not saved. */
+const kept = (page, kind) => page.evaluate(kind => JSON.parse(localStorage.getItem(`documentDraft:${kind}:ticket`)), kind)
+
+/** Ways to put a window away, each followed by coming back to it. */
+const AWAY = {
+  '«Închide»': async (page, window_) => { await button(window_, 'Închide').click(); await expect(window_).toHaveCount(0) },
+  X: async (page, window_) => { await button(window_, 'Close').click(); await expect(window_).toHaveCount(0) },
+  Esc: async (page, window_) => { await window_.getByLabel('Discount (%)').press('Escape'); await expect(window_).toHaveCount(0) },
+  'altă pagină': async page => {
+    await page.evaluate(() => window.leavePage())
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await page.evaluate(() => window.enterPage())
+    await page.getByRole('tab', { name: 'Detalii' }).waitFor()
+  },
+}
+
+/** Opens an editor and waits until its data is read and it stopped moving. */
+async function open(page, kind) {
+  await page.evaluate(kind => window.openEditor(kind), kind)
+  const window_ = editor(page, kind)
+  await expect(window_.getByText('contact@example.test', { exact: true })).toBeVisible()
+  await window_.evaluate(element => Promise.all(element.getAnimations({ subtree: true }).map(animation => animation.finished)))
+  return window_
+}
+
+/** Drags the window by its title until its upper edge is at `y` (and its centre at `x`). */
+async function drag(page, window_, { x, y }) {
+  const box = await window_.boundingBox()
+  const from = [box.x + 150, box.y + 12]
+  await page.mouse.move(...from)
+  await page.mouse.down()
+  await page.mouse.move(from[0] + (x == null ? 0 : x - box.x - box.width / 2), from[1] + y - box.y, { steps: 4 })
+  await page.mouse.up()
+}
+
+/** Where everything that the two windows have in common is. */
+const layout = window_ => window_.evaluate((element, names) => {
+  const box = node => { const r = node.getBoundingClientRect(); return [r.x, r.y, r.width, r.height].map(Math.round).join(' ') }
+  const buttons = [...element.querySelectorAll('button')]
+  const button = name => buttons.find(node => names[name].includes(node.textContent.trim()))
+  const field = name => [...element.querySelectorAll('label')].find(node => node.textContent.startsWith(name)).querySelector('input')
+  const text = name => [...element.querySelectorAll('div')].filter(node => node.textContent.startsWith(name)).at(-1)
+  return {
+    fereastra: box(element),
+    titlul: box(element.querySelector('h2')).split(' ').slice(0, 2).join(' '),
+    X: box(button('close')),
+    salvare: box(button('save')), descarcare: box(button('download')), trimitere: box(button('send')), inchidere: box(button('exit')),
+    'TVA, orizontal': box(field('TVA')).split(' ').filter((_, i) => i !== 1).join(' '),
+    'Discount, orizontal': box(field('Discount')).split(' ').filter((_, i) => i !== 1).join(' '),
+    'totaluri, marginea din dreapta': Math.round(text('Total după discount').getBoundingClientRect().right),
+    ...Object.fromEntries(['view', 'version', 'restore'].map(name => [`istoric: ${names[name][0]}`, box(button(name))])),
+  }
+}, {
+  close: ['Close'], save: ['Salvează', 'Începe versiune nouă'], download: ['Descarcă PDF'], send: ['Trimite ofertă', 'Trimite deviz'], exit: ['Închide'],
+  view: ['Vizualizează'], version: ['Descarcă'], restore: ['Restaurează'],
+})
+
+/** The buttons of the window that a click would not reach, or whose text does not fit. */
+const badButtons = window_ => window_.evaluate(element => [...element.querySelectorAll('button')].filter(node => ['Salvează', 'Începe versiune nouă', 'Descarcă PDF', 'Trimite ofertă', 'Trimite deviz', 'Închide', 'Close'].includes(node.textContent.trim())).flatMap(node => {
+  const r = node.getBoundingClientRect(), hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)
+  const seen = r.x >= 0 && r.y >= 0 && r.right <= innerWidth && r.bottom <= innerHeight && (node.contains(hit) || (node.disabled && element.contains(hit)))
+  const fits = node.scrollWidth <= node.clientWidth && node.scrollHeight <= node.clientHeight
+  return seen && fits ? [] : [`${node.textContent.trim()}${seen ? '' : ' nu se vede'}${fits ? '' : ' nu încape'}`]
+}))
+
+const scenarios = {
+  'ferestrele arată la fel: butoanele sunt în aceleași locuri': async () => {
+    for (const viewport of [DESKTOP, LAPTOP]) for (const sent of [false, true]) {
+      const places = []
+      for (const kind of KINDS) {
+        const page = await ticket({ viewport, work: sent ? { statusOferta: 'OFERTAT', devizSendCount: 1 } : {} })
+        const window_ = await open(page, kind)
+        await page.screenshot({ path: path.join(SHOTS, `${kind}-${viewport.width}${sent ? '-trimis' : ''}.png`) })
+        expect(await badButtons(window_), `${kind} ${viewport.width}: butoane`).toEqual([])
+        places.push(await layout(window_))
+        await done(page)
+      }
+      expect(places[0], `ofertă față de deviz, ${viewport.width}, ${sent ? 'trimise' : 'netrimise'}`).toEqual(places[1])
+    }
+  },
+
+  'butoanele rămân pe ecran cu multe rânduri și nu se mută': async () => {
+    const many = Array.from({ length: 14 }, (_, i) => ({ id: `r${i}`, name: `Poziția ${i + 1}`, um: 'buc', quantity: 1, price: 10, total: 10 }))
+    for (const kind of KINDS) {
+      const page = await ticket({ viewport: LAPTOP, work: { products: many, devizProducts: many } })
+      const window_ = await open(page, kind)
+      const before = await layout(window_)
+      expect(await badButtons(window_)).toEqual([])
+      await window_.getByText('Subtotal:').scrollIntoViewIfNeeded()
+      await window_.getByRole('button', { name: 'Adaugă produs' }).click()
+      const after = await layout(window_)
+      for (const name of ['fereastra', 'salvare', 'descarcare', 'trimitere', 'inchidere', 'X']) expect(after[name], `${kind}: ${name}`).toBe(before[name])
+      expect(await badButtons(window_)).toEqual([])
+      await done(page)
+    }
+  },
+
+  'mesajele aplicației nu acoperă butoanele': async () => {
+    for (const viewport of [DESKTOP, LAPTOP]) for (const kind of KINDS) {
+      const page = await ticket({ viewport })
+      const window_ = await open(page, kind)
+      await window_.getByPlaceholder('Denumire produs sau serviciu').first().fill('Modificat')
+      await window_.getByRole('button', { name: kind === 'deviz' ? 'Salvează' : 'Descarcă PDF', exact: true }).click()
+      const message = page.getByText(kind === 'deviz' ? 'Deviz salvat' : 'Previzualizare descărcată', { exact: true })
+      await expect(message).toBeVisible()
+      await page.waitForTimeout(400)
+      await expect(message).toBeVisible()
+      expect(await badButtons(window_), `${kind} ${viewport.width}`).toEqual([])
+      await done(page)
+    }
+  },
+
+  'fereastra plutește: pagina din spate se vede, se derulează și se folosește': async () => {
+    for (const kind of KINDS) {
+      const page = await ticket()
+      const window_ = await open(page, kind)
+      expect(await page.evaluate(() => [...document.querySelectorAll('.fixed.inset-0')].length), `${kind}: fundal întunecat`).toBe(0)
+      await drag(page, window_, { y: 500 })
+      expect(Math.round((await window_.boundingBox()).y), `${kind}: fereastra se trage de titlu`).toBe(500)
+      await page.getByLabel('Comentarii ofertă').click()
+      await page.keyboard.type('Scris în pagină')
+      await page.getByRole('tab', { name: 'Intervenție' }).click()
+      await expect(page.getByText('Intervenție tichet')).toBeVisible()
+      await expect(window_).toBeVisible()
+      const scrolled = () => page.getByRole('tablist').evaluate(element => Math.round(element.getBoundingClientRect().y))
+      const start = await scrolled()
+      await page.mouse.wheel(0, 200)
+      await expect.poll(scrolled, `${kind}: derularea paginii`).toBe(start - 200)
+      // At its end, scrolling the window does not scroll the page.
+      await page.mouse.move(400, 700)
+      for (let i = 0; i < 6; i++) await page.mouse.wheel(0, 2000)
+      await page.waitForTimeout(150)
+      expect(await scrolled(), `${kind}: derularea ferestrei mută pagina`).toBe(start - 200)
+      await done(page)
+    }
+  },
+
+  'rândurile nesalvate rămân când pagina din spate se schimbă': async () => {
+    for (const kind of KINDS) for (const saved of [true, false]) {
+      // Without saved rows the page gives the editors a new empty list at each of its changes.
+      const page = await ticket({ work: saved ? {} : { products: null, devizProducts: null, offerVersions: [], devizVersions: [] } })
+      const window_ = await open(page, kind)
+      await window_.getByRole('button', { name: 'Adaugă produs' }).click()
+      const name = window_.getByPlaceholder('Denumire produs sau serviciu').last()
+      await name.fill('Rând nesalvat')
+      const count = await window_.getByPlaceholder('Denumire produs sau serviciu').count()
+      const same = async when => {
+        await page.waitForTimeout(150)
+        expect(await window_.getByPlaceholder('Denumire produs sau serviciu').count(), `${kind}: ${when}`).toBe(count)
+        await expect(name, `${kind}: ${when}`).toHaveValue('Rând nesalvat')
+      }
+      await drag(page, window_, { y: 500 })
+      await page.getByLabel('Comentarii ofertă').fill('text')
+      await same('după ce scrii în pagină')
+      await page.evaluate(() => { window.fixture.work.comentariiOferta = 'alt utilizator'; window.fixture.work.devizProducts &&= [...window.fixture.work.devizProducts]; window.refreshPage() })
+      await same('după ce tichetul se schimbă')
+      await done(page)
+    }
+  },
+
+  'ce nu e salvat se regăsește după închidere și după plecarea de pe tichet': async () => {
+    for (const kind of KINDS) {
+      const page = await ticket()
+      // The offer used to keep here a copy of every ticket looked at.
+      await page.evaluate(() => { localStorage.setItem('offerDraft:ticket', '{"products":[]}'); localStorage.setItem('offerDraft:altul', '{"products":[]}') })
+      let window_ = await open(page, kind)
+      const names = window_.getByPlaceholder(NAME)
+      await expect(names).toHaveCount(3)
+      await expect(window_.getByText(UNSAVED[kind])).toHaveCount(0)
+      expect(await page.evaluate(() => Object.keys(localStorage)), `${kind}: nimic păstrat fără să se fi scris ceva`).toEqual([])
+      await names.last().fill('Rând nesalvat')
+      await window_.getByLabel('Discount (%)').fill('12,5')
+      await window_.getByLabel('Discount (%)').blur()
+      if (kind === 'offer') await window_.getByLabel('Termen de livrare').fill('10 zile')
+      const total = await window_.getByText('Total după discount:').textContent()
+      for (const [how, away] of Object.entries(AWAY)) {
+        const before = (await fixture(page, () => window.fixture.toasts)).length
+        await away(page, window_)
+        const messages = (await fixture(page, () => window.fixture.toasts)).slice(before)
+        expect(messages, `${kind}, ${how}: mesajul`).toEqual(how === 'altă pagină' ? [] : ['Modificări nesalvate'])
+        window_ = await open(page, kind)
+        await expect(names, `${kind}, ${how}`).toHaveCount(3)
+        await expect(names.last(), `${kind}, ${how}`).toHaveValue('Rând nesalvat')
+        await expect(window_.getByLabel('Discount (%)'), `${kind}, ${how}`).toHaveValue('12.5')
+        await expect(window_.getByText('Total după discount:')).toHaveText(total)
+        if (kind === 'offer') await expect(window_.getByLabel('Termen de livrare'), how).toHaveValue('10 zile')
+        await expect(window_.getByText(UNSAVED[kind])).toBeVisible()
+        await expect(button(window_, SEND[kind])).toBeDisabled()
+      }
+      expect((await fixture(page, () => window.fixture.writes)), `${kind}: nimic scris pe tichet`).toEqual([])
+      // Saved, it is no longer kept here, and it is what the window shows from now on.
+      await button(window_, 'Salvează').click()
+      await expect(button(window_, SEND[kind])).toBeEnabled()
+      await expect(window_.getByText(UNSAVED[kind])).toHaveCount(0)
+      await expect(button(window_, 'Renunță la modificări')).toHaveCount(0)
+      expect(await kept(page, kind)).toBe(null)
+      for (const [how, away] of Object.entries(AWAY)) {
+        const before = (await fixture(page, () => window.fixture.toasts)).length
+        await away(page, window_)
+        expect((await fixture(page, () => window.fixture.toasts)).slice(before), `${kind}, salvat, ${how}`).toEqual([])
+        window_ = await open(page, kind)
+        await expect(names.last(), `${kind}, salvat, ${how}`).toHaveValue('Rând nesalvat')
+        await expect(window_.getByText(UNSAVED[kind])).toHaveCount(0)
+        await expect(button(window_, SEND[kind])).toBeEnabled()
+      }
+      await done(page)
+    }
+  },
+
+  'comentariul scris în pagină rămâne pe ecran când tichetul se recitește, la închiderea ferestrei': async () => {
+    const page = await ticket()
+    const comment = page.getByLabel('Comentarii ofertă')
+    const delay = value => page.evaluate(value => { window.fixture.delay = value }, value)
+    const stays = async (text, when) => {
+      for (const end = Date.now() + 700; Date.now() < end; await page.waitForTimeout(20)) expect(await comment.inputValue(), when).toBe(text)
+      await comment.blur()
+      await expect.poll(() => fixture(page, () => window.fixture.work.comentariiOferta), when).toBe(text)
+    }
+    for (const kind of KINDS) {
+      let window_ = await open(page, kind)
+      await comment.fill(`Client grăbit, ${kind}`)
+      await delay(150)
+      await button(window_, 'Închide').click()
+      await stays(`Client grăbit, ${kind}`, `${kind}: același clic iese din câmp și închide fereastra`)
+
+      for (const when of ['încă se scrie', 'scris și salvat']) {
+        await delay(20)
+        window_ = await open(page, kind)
+        await delay(300)
+        await button(window_, 'Închide').click()
+        await delay(20)
+        await comment.fill(`${kind}, ${when}`)
+        if (when === 'scris și salvat') await comment.blur()
+        await stays(`${kind}, ${when}`, `${kind}: ${when} cât se recitește tichetul`)
+      }
+    }
+    await done(page)
+  },
+
+  'ce nu e salvat rămâne și după reîncărcarea paginii': async () => {
+    for (const kind of KINDS) {
+      const page = await ticket()
+      let window_ = await open(page, kind)
+      await button(window_, 'Adaugă produs').click()
+      await window_.getByPlaceholder(NAME).last().pressSequentially('Rând nou')
+      await page.reload()
+      await page.getByRole('tab', { name: 'Detalii' }).waitFor()
+      window_ = await open(page, kind)
+      await expect(window_.getByPlaceholder(NAME)).toHaveCount(4)
+      await expect(window_.getByPlaceholder(NAME).last()).toHaveValue('Rând nou')
+      // Undone by hand, there is nothing left to keep.
+      await window_.locator('tbody tr').last().getByRole('button').click()
+      await expect(window_.getByText(UNSAVED[kind])).toHaveCount(0)
+      expect(await kept(page, kind)).toBe(null)
+      await done(page)
+    }
+  },
+
+  'fișierele atașate la ofertă se regăsesc și ele': async () => {
+    const file = { id: 'fisier-de-proba', filename: 'Fișă tehnică.pdf', size: 1000, contentType: 'application/pdf' }
+    const page = await ticket({ work: { emailAttachments: [file] } })
+    let window_ = await open(page, 'offer')
+    await button(window_, 'Elimină Fișă tehnică.pdf').click()
+    await AWAY['«Închide»'](page, window_)
+    window_ = await open(page, 'offer')
+    await expect(button(window_, 'Fișă tehnică.pdf')).toHaveCount(0)
+    page.on('dialog', dialog => dialog.accept())
+    await button(window_, 'Renunță la modificări').click()
+    await expect(button(window_, 'Fișă tehnică.pdf')).toBeVisible()
+    await done(page)
+  },
+
+  '«Renunță la modificări» și «Restaurează» întreabă întâi': async () => {
+    for (const kind of KINDS) {
+      const page = await ticket()
+      const window_ = await open(page, kind)
+      const names = window_.getByPlaceholder(NAME), questions = []
+      let answer = false
+      page.on('dialog', dialog => { questions.push(dialog.message()); return answer ? dialog.accept() : dialog.dismiss() })
+      await expect(button(window_, 'Renunță la modificări')).toHaveCount(0)
+      await names.last().fill('Rând nesalvat')
+      await button(window_, 'Renunță la modificări').click()
+      await button(window_, 'Restaurează').first().click()
+      await expect(names.last()).toHaveValue('Rând nesalvat')
+      expect(await fixture(page, () => window.fixture.writes)).toEqual([])
+      answer = true
+      await button(window_, 'Renunță la modificări').click()
+      await expect(names.last()).toHaveValue('Cabluri')
+      await expect(window_.getByText(UNSAVED[kind])).toHaveCount(0)
+      await expect(button(window_, SEND[kind])).toBeEnabled()
+      expect(await kept(page, kind)).toBe(null)
+      expect(questions).toEqual(Array(3).fill('Renunțați la modificările nesalvate?'))
+      // With nothing to lose, no question; the version put back is on the ticket, not only here.
+      await button(window_, 'Restaurează').first().click()
+      await expect(names).toHaveCount(1)
+      expect(questions).toHaveLength(3)
+      expect(await kept(page, kind)).toBe(null)
+      await expect(button(window_, SEND[kind])).toBeDisabled()
+      await done(page)
+    }
+  },
+
+  'versiunea salvată între timp de altcineva are întâietate': async () => {
+    for (const kind of KINDS) {
+      const page = await ticket()
+      let window_ = await open(page, kind)
+      const names = window_.getByPlaceholder(NAME)
+      await names.last().fill('Rând depășit')
+      await AWAY['«Închide»'](page, window_)
+      await page.evaluate(kind => {
+        const { work } = window.fixture, products = [window.row('n', 'Rândul altui coleg', 1, 10)]
+        const versions = kind === 'offer' ? 'offerVersions' : 'devizVersions'
+        work[kind === 'offer' ? 'products' : 'devizProducts'] = products
+        work[versions] = [...work[versions], { savedAt: '2026-12-23T08:00:00.000Z', savedBy: 'Alt coleg', total: 10, products }]
+      }, kind)
+      window_ = await open(page, kind)
+      await expect(names).toHaveValue('Rândul altui coleg')
+      await expect(page.getByText('S-a salvat o versiune mai nouă', { exact: true })).toBeVisible()
+      await expect(window_.getByText(UNSAVED[kind])).toHaveCount(0)
+      expect(await kept(page, kind)).toBe(null)
+      await done(page)
+    }
+  },
+
+  'oferta trimisă: versiunea nouă nesalvată se regăsește, iar renunțarea o îngheață la loc': async () => {
+    const page = await ticket({ work: { statusOferta: 'OFERTAT' } })
+    const FROZEN = 'Oferta trimisă este înghețată. Creați o versiune nouă pentru modificări.'
+    let window_ = await open(page, 'offer')
+    const names = window_.getByPlaceholder(NAME)
+    await button(window_, 'Începe versiune nouă').click()
+    await names.last().fill('Rând din versiunea nouă')
+    await AWAY['altă pagină'](page, window_)
+    window_ = await open(page, 'offer')
+    await expect(names.last()).toHaveValue('Rând din versiunea nouă')
+    await expect(names.last()).toBeEnabled()
+    await expect(window_.getByText(FROZEN)).toHaveCount(0)
+    await expect(button(window_, 'Salvează')).toBeEnabled()
+    await expect(button(window_, SEND.offer)).toBeDisabled()
+    page.on('dialog', dialog => dialog.accept())
+    await button(window_, 'Renunță la modificări').click()
+    await expect(window_.getByText(FROZEN)).toBeVisible()
+    await expect(names.last()).toHaveValue('Cabluri')
+    await expect(names.last()).toBeDisabled()
+    await done(page)
+  },
+
+  'devizul nou: după renunțare revin rândurile calculate din raport': async () => {
+    const page = await ticket({ work: { products: [], devizProducts: null, devizVersions: [] } })
+    let window_ = await open(page, 'deviz')
+    const total = window_.getByText('Subtotal:')
+    await expect(total).toHaveText('Subtotal: 1316.00 lei')
+    await window_.locator('tbody tr').first().getByRole('button').click()
+    await expect(total).toHaveText('Subtotal: 960.00 lei')
+    await AWAY.X(page, window_)
+    window_ = await open(page, 'deviz')
+    await expect(total).toHaveText('Subtotal: 960.00 lei')
+    await expect(window_.getByText(UNSAVED.deviz)).toBeVisible()
+    page.on('dialog', dialog => dialog.accept())
+    await button(window_, 'Renunță la modificări').click()
+    await expect(total).toHaveText('Subtotal: 1316.00 lei')
+    await done(page)
+  },
+
+  'tichetul nu se poate citi: nu se scrie peste ce nu se știe': async () => {
+    for (const kind of KINDS) {
+      const page = await ticket({ changes: { offline: true } })
+      await page.evaluate(kind => window.openEditor(kind), kind)
+      const window_ = editor(page, kind)
+      await expect(page.getByText('Eroare încărcare', { exact: true })).toBeVisible()
+      await expect(window_.getByPlaceholder(NAME).first()).toBeDisabled()
+      for (const name of ['Salvează', 'Descarcă PDF', SEND[kind], 'Adaugă produs']) await expect(button(window_, name), `${kind}: ${name}`).toBeDisabled()
+      await AWAY['«Închide»'](page, window_)
+      await page.evaluate(() => { window.fixture.offline = false })
+      await open(page, kind)
+      await expect(window_.getByPlaceholder(NAME).first()).toBeEnabled()
+      await done(page)
+    }
+  },
+
+  'ambele deschise: se lucrează în cea atinsă, Esc o închide doar pe ea': async () => {
+    const page = await ticket()
+    const offer = await open(page, 'offer')
+    await drag(page, offer, { x: 500, y: 150 })
+    const deviz = await open(page, 'deviz')
+    const onTop = () => page.evaluate(() => document.elementFromPoint(900, 600).closest('[role=dialog]').querySelector('h2').textContent)
+    expect(await onTop(), 'ultima deschisă e deasupra').toBe(TITLE.deviz)
+    await drag(page, deviz, { x: 1100, y: 250 })
+    await page.mouse.click(120, 170)
+    expect(await onTop(), 'cea atinsă vine deasupra').toBe(TITLE.offer)
+    await page.screenshot({ path: path.join(SHOTS, 'ambele.png') })
+    // Coming back from another program leaves the cursor where it was, not in the other table.
+    await deviz.getByPlaceholder('Denumire produs sau serviciu').first().focus()
+    await offer.getByLabel('Termen de livrare').click()
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+    expect(await page.evaluate(() => document.activeElement.getAttribute('aria-label'))).toBe('Termen de livrare')
+    await page.getByLabel('Comentarii ofertă').focus()
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+    expect(await page.evaluate(() => document.activeElement.getAttribute('aria-label'))).toBe('Comentarii ofertă')
+    // Esc in the page closes nothing; in a window, only that window.
+    await page.keyboard.press('Escape')
+    await page.waitForTimeout(100)
+    await expect(offer).toBeVisible()
+    await expect(deviz).toBeVisible()
+    await offer.getByLabel('Termen de livrare').focus()
+    await page.keyboard.press('Escape')
+    await expect(offer).toHaveCount(0)
+    await expect(deviz).toBeVisible()
+    await deviz.getByRole('button', { name: 'Close' }).click()
+    await expect(deviz).toHaveCount(0)
+    await done(page)
+  },
+
+  'la deschidere se vede începutul, nu un câmp din mijloc': async () => {
+    for (const kind of KINDS) {
+      const page = await ticket({ viewport: LAPTOP, work: { statusOferta: 'OFERTAT' } })
+      const window_ = await open(page, kind)
+      expect(await window_.evaluate(element => [...element.querySelectorAll('*')].map(node => node.scrollTop).filter(Boolean)), `${kind}: derulat la deschidere`).toEqual([])
+      await expect(window_.getByText('Calcul costuri pentru remediere')).toBeInViewport()
+      await done(page)
+    }
+  },
+
+  'devizul trimite ce se vede: modificările se salvează întâi': async () => {
+    const page = await ticket()
+    const window_ = await open(page, 'deviz')
+    const send = window_.getByRole('button', { name: SEND.deviz, exact: true }), save = window_.getByRole('button', { name: 'Salvează', exact: true })
+    await expect(send).toBeEnabled()
+    await expect(window_.getByText(UNSAVED.deviz)).toHaveCount(0)
+    await window_.getByPlaceholder('Denumire produs sau serviciu').last().fill('Cabluri noi')
+    await expect(send).toBeDisabled()
+    await expect(window_.getByText(UNSAVED.deviz)).toBeVisible()
+    await save.click()
+    await expect(send).toBeEnabled()
+    await window_.getByLabel('Discount (%)').fill('10')
+    await window_.getByLabel('Discount (%)').blur()
+    await expect(window_.getByText('Discount: -10%')).toBeVisible()
+    await expect(window_.getByText('Total după discount: 2052.00 lei')).toBeVisible()
+    await expect(send).toBeDisabled()
+    await save.click()
+    await expect(send).toBeEnabled()
+    // An older version put back on the screen is not the last saved one.
+    await window_.getByRole('button', { name: 'Restaurează' }).first().click()
+    await expect(window_.getByPlaceholder('Denumire produs sau serviciu')).toHaveCount(1)
+    await expect(send).toBeDisabled()
+    await save.click()
+    await expect(send).toBeEnabled()
+    await send.click()
+    await expect(window_.getByText('Status: success')).toBeVisible()
+    await expect.poll(() => fixture(page, () => window.fixture.toasts)).toContain('Deviz trimis')
+    const state = await fixture(page, () => window.fixture)
+    expect(state.pdfs.at(-1).products).toEqual([{ name: 'Deplasare', quantity: 1, price: 356 }])
+    expect(state.pdfs.at(-1).adjustmentPercent).toBe(10)
+    expect(state.work.devizVersions).toHaveLength(5)
+    expect(state.work.devizSendCount).toBe(1)
+    await done(page)
+  },
+
+  'versiunile devizului se descarcă din istoric, ca la ofertă': async () => {
+    const page = await ticket()
+    const window_ = await open(page, 'deviz')
+    const download = page.waitForEvent('download')
+    await window_.getByRole('button', { name: 'Descarcă', exact: true }).first().click()
+    await expect(window_.getByRole('button', { name: 'Se descarcă...' })).toHaveCount(1)
+    expect((await download).suggestedFilename()).toBe('Deviz 000101-1.pdf')
+    const state = await fixture(page, () => window.fixture)
+    expect(state.pdfs).toHaveLength(1)
+    expect(state.pdfs[0]).toMatchObject({ products: [{ name: 'Deplasare', quantity: 1, price: 356 }], adjustmentPercent: 10, preparedAt: '22.12.2026', preparedBy: 'Dispecer Test' })
+    expect(state.writes).toEqual([])
+    await done(page)
+  },
+
+  '«Descarcă PDF» din ofertă: ce e pe ecran, iar după trimitere ultima versiune': async () => {
+    const page = await ticket()
+    const window_ = await open(page, 'offer')
+    await window_.getByLabel('Denumire 1').fill('Deplasare modificată')
+    let download = page.waitForEvent('download')
+    await window_.getByRole('button', { name: 'Descarcă PDF' }).click()
+    expect((await download).suggestedFilename()).toBe('oferta_000101_previzualizare.pdf')
+    expect((await fixture(page, () => window.fixture.pdfs)).at(-1).products[0].name).toBe('Deplasare modificată')
+    await expect(window_.getByText(UNSAVED.offer)).toBeVisible()
+    await window_.getByRole('button', { name: 'Salvează', exact: true }).click()
+    await window_.getByRole('button', { name: SEND.offer, exact: true }).click()
+    await expect(window_.getByText('Oferta trimisă este înghețată. Creați o versiune nouă pentru modificări.')).toBeVisible()
+    await expect(window_.getByText(UNSAVED.offer)).toHaveCount(0)
+    download = page.waitForEvent('download')
+    await window_.getByRole('button', { name: 'Descarcă PDF' }).click()
+    expect((await download).suggestedFilename()).toBe('oferta_000101_versiunea_3.pdf')
+    expect((await fixture(page, () => window.fixture.pdfs)).at(-1).products[0].name).toBe('Deplasare modificată')
+    await window_.getByRole('button', { name: 'Începe versiune nouă' }).click()
+    await expect(window_.getByLabel('Denumire 1')).toBeEnabled()
+    await expect(window_.getByRole('button', { name: 'Salvează', exact: true })).toBeEnabled()
+    await done(page)
+  },
+
+  'cât se salvează, fereastra nu se închide și nimic nu se apasă': async () => {
+    for (const kind of KINDS) {
+      const page = await ticket()
+      const window_ = await open(page, kind)
+      await window_.getByPlaceholder('Denumire produs sau serviciu').first().fill('Modificat')
+      await page.evaluate(() => { window.fixture.delay = 400 })
+      await window_.getByRole('button', { name: 'Salvează', exact: true }).click()
+      await expect(window_.getByRole('button', { name: 'Se salvează...' })).toBeVisible()
+      await window_.getByRole('button', { name: 'Close' }).click()
+      await window_.getByPlaceholder('Denumire produs sau serviciu').first().press('Escape', { timeout: 1000 }).catch(() => {})
+      for (const name of ['Descarcă PDF', SEND[kind], 'Închide']) await expect(window_.getByRole('button', { name, exact: true })).toBeDisabled()
+      await expect(window_.getByRole('button', { name: 'Salvează', exact: true })).toBeEnabled()
+      await expect(window_).toBeVisible()
+      await window_.getByRole('button', { name: 'Închide', exact: true }).click()
+      await expect(window_).toHaveCount(0)
+      await done(page)
+    }
+  },
+
+  'devizul nou: rândurile calculate urmează prețurile din Setări până la prima modificare': async () => {
+    const page = await ticket({ work: { products: [], devizProducts: null, devizVersions: [] }, changes: { settings: {} } })
+    const window_ = await open(page, 'deviz')
+    const total = window_.getByText('Subtotal:')
+    await expect(total).toHaveText('Subtotal: 1072.00 lei')
+    const prices = values => page.evaluate(values => { window.fixture.settings = values; dispatchEvent(new Event('settings')) }, values)
+    await prices({ 'deviz.baseVisitPrice': 356, 'deviz.laborHourlyPrice': 240 })
+    await expect(total).toHaveText('Subtotal: 1316.00 lei')
+    await expect(window_.getByText('150 min total')).toBeVisible()
+    await expect(window_.getByRole('button', { name: SEND.deviz })).toBeDisabled()
+    await window_.getByPlaceholder('Denumire produs sau serviciu').first().fill('Deplasare')
+    await prices({ 'deviz.baseVisitPrice': 1, 'deviz.laborHourlyPrice': 1 })
+    await expect(total).toHaveText('Subtotal: 1316.00 lei')
+    await window_.getByRole('button', { name: 'Salvează', exact: true }).click()
+    await expect(window_.getByText('150 min total')).toHaveCount(0)
+    await expect(window_.getByRole('button', { name: SEND.deviz })).toBeEnabled()
+    await done(page)
+  },
+
+  'tichet nepreluat: același mesaj, în același loc': async () => {
+    const places = []
+    for (const kind of KINDS) {
+      const page = await ticket({ work: { preluatDispecer: false }, changes: { role: 'contabil' } })
+      const window_ = await open(page, kind)
+      const note = window_.getByText('Editorul este disponibil după preluarea tichetului de către dispecer.')
+      await expect(window_.getByText('Disponibil după preluare', { exact: true })).toBeVisible()
+      places.push(await note.boundingBox())
+      for (const name of ['Salvează', SEND[kind]]) await expect(window_.getByRole('button', { name, exact: true })).toBeDisabled()
+      await expect(window_.getByPlaceholder('Denumire produs sau serviciu').first()).toBeDisabled()
+      await done(page)
+    }
+    expect(places[0]).toEqual(places[1])
+  },
+
+  'telefon: fereastră întreagă, cu butoanele vizibile': async () => {
+    for (const sent of [false, true]) {
+      const places = []
+      for (const kind of KINDS) {
+        const page = await ticket({ viewport: PHONE, work: sent ? { statusOferta: 'OFERTAT' } : {} })
+        const window_ = await open(page, kind)
+        await page.screenshot({ path: path.join(SHOTS, `${kind}-telefon${sent ? '-trimis' : ''}.png`) })
+        expect(await page.evaluate(() => [...document.querySelectorAll('.fixed.inset-0')].length), 'pe telefon rămâne modală').toBe(1)
+        expect(await badButtons(window_), kind).toEqual([])
+        expect(await window_.evaluate(element => element.scrollWidth <= element.clientWidth && document.documentElement.scrollWidth <= innerWidth), `${kind}: se derulează lateral`).toBe(true)
+        await window_.getByRole('button', { name: 'Restaurează' }).last().scrollIntoViewIfNeeded()
+        await expect(window_.getByRole('button', { name: 'Restaurează' }).last()).toBeInViewport()
+        const { salvare, descarcare, trimitere, inchidere, X, titlul } = await layout(window_)
+        places.push({ salvare, descarcare, trimitere, inchidere, X, titlul })
+        await done(page)
+      }
+      expect(places[0]).toEqual(places[1])
+    }
+  },
+}
+
+async function done(page) {
+  const problems = page.problems
+  await page.close()
+  expect(problems, 'erori în pagină').toEqual([])
+}
+
+const queue = Object.entries(scenarios).filter(([name]) => name.includes(process.argv[2] || ''))
+const failed = []
+const run = async () => {
+  for (let next; (next = queue.shift());) {
+    const [name, check] = next
+    try {
+      await check()
+      console.log(`PASS ${name}`)
+    } catch (error) {
+      failed.push(name)
+      console.error(`FAIL ${name}\n${String(error.message).split('\n').slice(0, 24).join('\n')}`)
+    }
+  }
+}
+// Two at a time: the whole file takes under a minute.
+await Promise.all([run(), run()])
+if (!failed.length) console.log('Toate scenariile au trecut.')
+// Leaving the process stops Chrome at once; asked to quit, it sometimes takes minutes.
+process.exit(failed.length ? 1 : 0)

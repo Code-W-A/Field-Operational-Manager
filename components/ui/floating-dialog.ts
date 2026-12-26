@@ -2,8 +2,23 @@
 
 import * as React from "react"
 
+// Several windows may float at once: the one opened or pressed last is drawn above the others.
+let frontWindow = ""
+const frontListeners = new Set<() => void>()
+const bringToFront = (id: string) => {
+  if (frontWindow === id) return
+  frontWindow = id
+  frontListeners.forEach((notify) => notify())
+}
+const watchFront = (notify: () => void) => {
+  frontListeners.add(notify)
+  return () => { frontListeners.delete(notify) }
+}
+
 // Keep touch/mobile dialogs modal; desktop windows may be moved and leave the page usable.
 export function useFloatingDialog(open: boolean) {
+  const id = React.useId()
+  const inFront = React.useSyncExternalStore(watchFront, () => frontWindow === id, () => true)
   const [enabled, setEnabled] = React.useState(false)
   const [position, setPosition] = React.useState<{ x: number; y: number } | null>(null)
   const drag = React.useRef<{ x: number; y: number; left: number; top: number; width: number } | null>(null)
@@ -22,6 +37,10 @@ export function useFloatingDialog(open: boolean) {
       drag.current = null
     }
   }, [open, enabled])
+
+  React.useLayoutEffect(() => {
+    if (open && enabled) bringToFront(id)
+  }, [open, enabled, id])
 
   React.useEffect(() => {
     if (!enabled) return
@@ -46,6 +65,7 @@ export function useFloatingDialog(open: boolean) {
   }, [enabled])
 
   const onPointerDownCapture = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (enabled) bringToFront(id)
     if (!enabled || event.pointerType !== "mouse" || event.button !== 0) return
     const target = event.target as HTMLElement
     if (target.closest("button, input, textarea, select, a, [role='button'], [data-no-dialog-drag]")) return
@@ -61,8 +81,12 @@ export function useFloatingDialog(open: boolean) {
     contentProps: {
       floating: enabled,
       onPointerDownCapture,
-      style: position && enabled
-        ? { left: position.x, top: position.y, transform: "translateX(-50%)" }
+      style: enabled
+        ? {
+            ...(position && { left: position.x, top: position.y, transform: "translateX(-50%)" }),
+            // The others go under the front one, which stays under its own dialogs (z-[110]).
+            ...(!inFront && { zIndex: 109 }),
+          }
         : undefined,
     },
   }

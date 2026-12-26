@@ -46,7 +46,6 @@ const result = await build({
     import { createRoot } from 'react-dom/client';
     import { OfferEditorDialog } from './app/dashboard/lucrari/[id]/offer-editor-dialog';
     import { DevizEditorDialog } from './app/dashboard/lucrari/[id]/deviz-editor-dialog';
-    const products = [{ id: 'p', name: 'Current service', quantity: 1, price: 150, total: 150, um: 'buc' }];
     const versionProducts = [{ id: 'old', name: 'Historical service', quantity: 1, price: 100, total: 100, um: 'buc' }];
     const version = { savedAt: '2026-09-10T10:00:00Z', savedBy: 'Alin Ionescu', products: versionProducts, total: 90 };
     const legacy = { cui: 'RO-HISTORIC', locationEmail: 'support@marf.ro', email: 'support@marf.ro', contactEmail: 'support@marf.ro' };
@@ -54,14 +53,14 @@ const result = await build({
       work: { id: 'ticket', numarRaport: '001', clientId: 'client', locationId: 'location', client: 'MARF',
         persoanaContact: 'Marf Admin', persoanaContactEmail: 'support@marf.ro', email: 'support@marf.ro',
         clientInfo: legacy, locatie: 'Avangarde', preluatDispecer: true, preluatDe: 'Liliana Ionescu',
-        offerPreparedBy: 'Autor ofertă anterior', products, devizProducts: products,
+        offerPreparedBy: 'Autor ofertă anterior', products: versionProducts, devizProducts: versionProducts, devizAdjustmentPercent: 10,
         conditiiOferta: ['Plata: 100% avans', 'Livrare: 30 zile', 'Instalare: 2 zile'],
         offerVersions: [version], devizVersions: [version] },
       client: { id: 'client', nume: 'MARF ACTUAL', cui: 'RO-CURRENT', locatii: [{ id: 'location', nume: 'Avangarde', persoaneContact: [{ nume: 'Marf Admin', email: 'suport@marf.ro' }] }] },
       reads: [], writes: [], toasts: [], generatedInputs: [], pdfDelay: 0, pdfFailure: false
     };
     const Component = new URLSearchParams(location.search).get('kind') === 'deviz' ? DevizEditorDialog : OfferEditorDialog;
-    createRoot(document.getElementById('root')).render(<Component lucrareId="ticket" open={true} onOpenChange={() => {}} initialProducts={Component === OfferEditorDialog ? versionProducts : products} />);
+    createRoot(document.getElementById('root')).render(<Component lucrareId="ticket" open={true} onOpenChange={() => {}} initialProducts={versionProducts} />);
   `, resolveDir: root, loader: 'tsx' },
   bundle: true, write: false, platform: 'browser', format: 'iife', jsx: 'automatic',
   tsconfig: path.join(root, 'tsconfig.json'), define: { 'process.env.NODE_ENV': '"test"' },

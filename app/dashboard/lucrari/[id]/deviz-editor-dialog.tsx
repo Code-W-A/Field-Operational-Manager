@@ -4,25 +4,26 @@ import { withDocumentClientSnapshot, type DocumentClientSnapshot } from "@/lib/w
 
 import { workArrayUnion as arrayUnion } from "@/lib/installations/management-client"
 import { useEffect, useMemo, useState } from "react"
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
-import { Button } from "@/components/ui/button"
-import { Badge } from "@/components/ui/badge"
 import { ProductTableForm, type ProductItem } from "@/components/product-table-form"
 import { updateLucrare, getLucrareById, getClientById, addUserLogEntry } from "@/lib/firebase/firestore"
 import { useAuth } from "@/contexts/AuthContext"
 import { toast } from "@/hooks/use-toast"
 import { useTargetValue } from "@/hooks/use-settings"
-import { Download } from "lucide-react"
 import { generateDevizPdf, devizPdfFileName, type OfferPdfInput } from "@/lib/utils/offer-pdf"
 import { buildAutoDevizProducts } from "@/lib/deviz/auto-deviz"
+import { inferOfferVersionAdjustmentPercent } from "@/lib/work-documents/offer-pdf-input"
 import { loadWorkDocumentRecipient } from "@/lib/work-documents/recipient"
 import { DEFAULT_OFFER_VAT_PERCENT, getDefaultOfferVatPercent } from "@/lib/settings/offer-vat"
 import {
   blobToBase64,
+  discountPercent,
+  editorProducts,
   triggerBlobDownload,
   formatPreparedDate,
   resolveRecipientEmailForLocation,
 } from "@/lib/work-documents/shared"
+import { DocumentEditorWindow, DocumentRecipient, DocumentTotals } from "./document-editor-window"
+import { useDocumentDraft } from "./use-document-draft"
 
 interface DevizEditorDialogProps {
   lucrareId: string
@@ -40,12 +41,15 @@ type DevizVersion = {
   products: ProductItem[]
 }
 
-type AutoDevizBreakdownState = {
-  totalMinutes: number
-  extraMinutes: number
-  techCount: number
-  billableHours: number
+/** What can be changed in the deviz. Until it has rows of its own, it shows those calculated from the report. */
+interface DevizContent {
+  products: ProductItem[] | null
+  adjustmentInput: string
 }
+
+/** The rows as the document prints them. */
+const printedRows = (rows?: ProductItem[]) =>
+  JSON.stringify((rows || []).map((row) => [row.name, Number(row.quantity) || 0, Number(row.price) || 0]))
 
 export function DevizEditorDialog({
   lucrareId,
@@ -55,100 +59,95 @@ export function DevizEditorDialog({
   presetLocationLabel,
 }: DevizEditorDialogProps) {
   const { userData } = useAuth()
-  const [products, setProducts] = useState<ProductItem[]>(initialProducts)
+  const draft = useDocumentDraft<DevizContent>("deviz", lucrareId, { products: null, adjustmentInput: "0" })
+  const { adjustmentInput } = draft.content
+  const adjustmentPercent = discountPercent(adjustmentInput)
+  const [autoWork, setAutoWork] = useState<any>(null)
   const [versions, setVersions] = useState<DevizVersion[]>([])
-  const [viewIndex, setViewIndex] = useState<number | null>(null)
+  const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [downloading, setDownloading] = useState(false)
+  const [downloadingVersionIndex, setDownloadingVersionIndex] = useState<number | null>(null)
   const [isPickedUp, setIsPickedUp] = useState(true)
   const [currentWork, setCurrentWork] = useState<any>(null)
   const [clientData, setClientData] = useState<any>(null)
   const [vatPercent, setVatPercent] = useState<number>(DEFAULT_OFFER_VAT_PERCENT)
-  const [adjustmentPercent, setAdjustmentPercent] = useState<number>(0)
-  const [adjustmentInput, setAdjustmentInput] = useState<string>("0")
-  const [canSendDeviz, setCanSendDeviz] = useState(false)
   const [lastEmailDebug, setLastEmailDebug] = useState<any>(null)
-  const [autoDevizBreakdown, setAutoDevizBreakdown] = useState<AutoDevizBreakdownState | null>(null)
   const { value: devizBaseVisitPriceSetting } = useTargetValue<number>("deviz.baseVisitPrice")
   const { value: devizLaborHourlyPriceSetting } = useTargetValue<number>("deviz.laborHourlyPrice")
   const { value: devizIncludedMinutesSetting } = useTargetValue<number>("deviz.includedMinutes")
   const { value: devizLaborBillingStepMinutesSetting } = useTargetValue<number>("deviz.laborBillingStepMinutes")
 
-  const total = useMemo(() => products.reduce((sum, product) => sum + (Number(product.total) || 0), 0), [products])
-  const discountedTotal = useMemo(() => {
-    const adjustment = Number(adjustmentPercent) || 0
-    return total * (1 - adjustment / 100)
-  }, [total, adjustmentPercent])
-
-  useEffect(() => {
-    setProducts(initialProducts || [])
-  }, [initialProducts])
-
-  useEffect(() => {
-    if (!open) return
-
-    const load = async () => {
-      setClientData(null)
-      const current = await getLucrareById(lucrareId, { serverOnly: true })
-      const savedDevizProducts = Array.isArray((current as any)?.devizProducts) ? (current as any).devizProducts : []
-      const hasSavedDevizProducts = savedDevizProducts.length > 0
-      const autoDeviz = buildAutoDevizProducts({
-        reportProducts: Array.isArray((current as any)?.raportSnapshot?.products)
-          ? (current as any).raportSnapshot.products
-          : Array.isArray((current as any)?.products)
-            ? (current as any).products
-            : [],
-        durationText: (current as any)?.raportSnapshot?.durataInterventie || (current as any)?.durataInterventie,
-        arrivalAt: (current as any)?.timpSosire,
-        departureAt: (current as any)?.raportSnapshot?.timpPlecare || (current as any)?.timpPlecare,
-        techniciansCount: Array.isArray((current as any)?.tehnicieni) ? (current as any).tehnicieni.length : 0,
-        baseVisitPrice: devizBaseVisitPriceSetting,
-        laborHourlyPrice: devizLaborHourlyPriceSetting,
-        includedMinutes: devizIncludedMinutesSetting,
-        laborBillingStepMinutes: devizLaborBillingStepMinutesSetting,
-      })
-      setCurrentWork(current)
-      setVersions(Array.isArray((current as any)?.devizVersions) ? (current as any).devizVersions : [])
-      setIsPickedUp(Boolean((current as any)?.preluatDispecer))
-      setProducts(hasSavedDevizProducts ? savedDevizProducts : autoDeviz.products)
-      setAutoDevizBreakdown(hasSavedDevizProducts ? null : autoDeviz.breakdown)
-      setVatPercent(await getDefaultOfferVatPercent())
-      const nextAdjustment =
-        typeof (current as any)?.devizAdjustmentPercent === "number"
-          ? Number((current as any).devizAdjustmentPercent)
-          : 0
-      setAdjustmentPercent(nextAdjustment)
-      setAdjustmentInput(String(nextAdjustment))
-
-      try {
-        const clientId = (current as any)?.clientId || (current as any)?.clientInfo?.id
-        if (clientId) {
-          setClientData(await getClientById(String(clientId), { serverOnly: true }))
-        } else {
-          setClientData(null)
-        }
-      } catch {
-        setClientData(null)
-      }
-    }
-
-    void load().catch(() => {
-      setClientData(null)
-      toast({ title: "Eroare încărcare", description: "Nu s-au putut încărca datele actuale ale tichetului.", variant: "destructive" })
-    })
-  }, [
-    open,
-    lucrareId,
-    initialProducts,
+  // A ticket without a saved deviz starts from its report and the prices in Setări, which may arrive later.
+  const autoDeviz = useMemo(() => autoWork ? buildAutoDevizProducts({
+    reportProducts: Array.isArray(autoWork.raportSnapshot?.products)
+      ? autoWork.raportSnapshot.products
+      : Array.isArray(autoWork.products)
+        ? autoWork.products
+        : [],
+    durationText: autoWork.raportSnapshot?.durataInterventie || autoWork.durataInterventie,
+    arrivalAt: autoWork.timpSosire,
+    departureAt: autoWork.raportSnapshot?.timpPlecare || autoWork.timpPlecare,
+    techniciansCount: Array.isArray(autoWork.tehnicieni) ? autoWork.tehnicieni.length : 0,
+    baseVisitPrice: devizBaseVisitPriceSetting,
+    laborHourlyPrice: devizLaborHourlyPriceSetting,
+    includedMinutes: devizIncludedMinutesSetting,
+    laborBillingStepMinutes: devizLaborBillingStepMinutesSetting,
+  }) : null, [
+    autoWork,
     devizBaseVisitPriceSetting,
     devizLaborHourlyPriceSetting,
     devizIncludedMinutesSetting,
     devizLaborBillingStepMinutesSetting,
   ])
+  const products: ProductItem[] = draft.content.products ?? autoDeviz?.products ?? initialProducts
+  const autoDevizBreakdown = autoDeviz?.breakdown
 
+  const total = useMemo(() => products.reduce((sum, product) => sum + (Number(product.total) || 0), 0), [products])
+  const discountedTotal = total * (1 - adjustmentPercent / 100)
+
+  // Read once per opening. The page behind stays in use and keeps changing: reading again at each
+  // of its changes would replace the rows that were not saved yet.
   useEffect(() => {
-    setCanSendDeviz(versions.length > 0)
-  }, [versions.length])
+    if (!open) return
+    let active = true
+
+    const load = async () => {
+      setClientData(null)
+      const [current, vat] = await Promise.all([
+        getLucrareById(lucrareId, { serverOnly: true }) as Promise<any>,
+        getDefaultOfferVatPercent(),
+      ])
+      if (!active) return
+      const savedProducts = editorProducts(current?.devizProducts)
+      const savedVersions: DevizVersion[] = current?.devizVersions || []
+      draft.read({
+        products: savedProducts.length ? savedProducts : null,
+        adjustmentInput: String(Number(current?.devizAdjustmentPercent) || 0),
+      }, savedVersions.length)
+      setAutoWork(savedProducts.length ? null : current || {})
+      setCurrentWork(current)
+      setVersions(savedVersions)
+      setIsPickedUp(Boolean(current?.preluatDispecer))
+      setVatPercent(vat)
+
+      const clientId = current?.clientId || current?.clientInfo?.id
+      const client = clientId
+        ? await getClientById(String(clientId), { serverOnly: true }).catch(() => null)
+        : null
+      if (active) setClientData(client)
+    }
+
+    void load().catch(() => {
+      if (active) toast({ title: "Eroare încărcare", description: "Nu s-au putut încărca datele actuale ale tichetului.", variant: "destructive" })
+    }).finally(() => {
+      if (active) setLoading(false)
+    })
+    return () => {
+      active = false
+      setLoading(true)
+    }
+  }, [open, lucrareId])
 
   const suggestedRecipient = useMemo(() => {
     try {
@@ -158,11 +157,12 @@ export function DevizEditorDialog({
     }
   }, [clientData, currentWork])
 
-  const resetDialog = () => {
-    setViewIndex(null)
-    setLastEmailDebug(null)
-    setCanSendDeviz(versions.length > 0)
-  }
+  // «Trimite deviz» sends the last saved version: what is on the screen has to be in it.
+  const savedVersion = versions[versions.length - 1]
+  const needsSave = draft.unsaved || !!savedVersion && (
+    printedRows(products) !== printedRows(savedVersion.products)
+    || Math.abs(discountedTotal - Number(savedVersion.total || 0)) >= 0.005
+  )
 
   const handleSave = async () => {
     try {
@@ -179,20 +179,20 @@ export function DevizEditorDialog({
       }
       const existingVersions = Array.isArray((current as any)?.devizVersions) ? (current as any).devizVersions : []
       const updatedVersions = [...existingVersions, version]
-      const normalizedAdjustment = parseFloat(String(adjustmentInput).replace(",", "."))
 
       await updateLucrare(lucrareId, {
         devizProducts: products,
         devizTotal: discountedTotal,
         devizVAT: Number(vatPercent) || 0,
-        devizAdjustmentPercent: Number.isNaN(normalizedAdjustment) ? 0 : normalizedAdjustment,
+        devizAdjustmentPercent: adjustmentPercent,
         devizVersions: arrayUnion(version) as any,
         devizClientSnapshot: clientSnapshot,
         devizConditions: [] as any,
       } as any)
 
+      draft.store({ products, adjustmentInput }, updatedVersions.length)
       setVersions(updatedVersions)
-      setCanSendDeviz(true)
+      setAutoWork(null)
       toast({ title: "Deviz salvat", description: "Versiunea curentă a fost salvată." })
     } catch (error) {
       console.error("Eroare la salvarea devizului:", error)
@@ -212,7 +212,8 @@ export function DevizEditorDialog({
         devizProducts: version.products,
         devizTotal: version.total,
       } as any)
-      setProducts(version.products)
+      draft.store({ products: version.products })
+      setAutoWork(null)
       toast({ title: "Versiune restaurată", description: "Pozițiile devizului au fost restaurate." })
     } catch (error) {
       console.error("Eroare la restaurarea devizului:", error)
@@ -271,6 +272,26 @@ export function DevizEditorDialog({
       toast({ title: "Eroare descărcare", description: error instanceof Error ? error.message : "Nu s-a putut genera PDF-ul.", variant: "destructive" })
     } finally {
       setDownloading(false)
+    }
+  }
+
+  const handleDownloadVersion = async (index: number) => {
+    const version = versions[index]
+    try {
+      setDownloadingVersionIndex(index)
+      const freshWork = await getLucrareById(lucrareId, { serverOnly: true })
+      if (!freshWork) throw new Error("Tichetul nu mai este disponibil.")
+      const input = {
+        ...buildPdfInput(withDocumentClientSnapshot(freshWork, version.clientSnapshot), version.products, index + 1),
+        adjustmentPercent: inferOfferVersionAdjustmentPercent(version),
+        preparedAt: formatPreparedDate(version.savedAt),
+      }
+      triggerBlobDownload(await generateDevizPdf(input), devizPdfFileName(input))
+      toast({ title: "Deviz descărcat", description: `Versiunea ${index + 1} a fost descărcată în format PDF.` })
+    } catch (error) {
+      toast({ title: "Eroare descărcare", description: error instanceof Error ? error.message : "Nu s-a putut genera PDF-ul versiunii.", variant: "destructive" })
+    } finally {
+      setDownloadingVersionIndex(null)
     }
   }
 
@@ -372,195 +393,71 @@ export function DevizEditorDialog({
     }
   }
 
+  const busy = saving || downloading || downloadingVersionIndex !== null
+  // Until the ticket is read, nothing can be typed over it.
+  const unread = loading || !draft.ready
+  const locked = !isPickedUp || unread || busy
+
   return (
-    <Dialog
+    <DocumentEditorWindow
+      kind="deviz"
       open={open}
-      onOpenChange={(isOpen) => {
-        if (!isOpen) resetDialog()
-        onOpenChange(isOpen)
+      onClose={() => {
+        setLastEmailDebug(null)
+        onOpenChange(false)
       }}
+      onDiscard={draft.unsaved ? draft.discard : undefined}
+      busy={busy}
+      pickup={!currentWork ? undefined : isPickedUp ? "done" : "required"}
+      note={isPickedUp ? undefined : "Editorul este disponibil după preluarea tichetului de către dispecer."}
+      needsSave={needsSave}
+      save={{ label: saving ? "Se salvează..." : "Salvează", onClick: handleSave, disabled: unread || !products.length || !isPickedUp }}
+      download={{
+        label: downloading ? "Se generează..." : "Descarcă PDF",
+        onClick: handleDownloadDeviz,
+        disabled: unread || (!products.length && !currentWork?.devizDocument?.url),
+      }}
+      send={{ onClick: handleSendDeviz, disabled: unread || !savedVersion || needsSave || !isPickedUp }}
+      history={{ versions, downloadingIndex: downloadingVersionIndex, onDownload: handleDownloadVersion, onRestore: handleRestore }}
     >
-      <DialogContent className="max-w-[1500px] w-[calc(100%-2rem)] max-h-[95vh] p-0">
-        <DialogHeader>
-          <DialogTitle className="sr-only">Editor deviz</DialogTitle>
-        </DialogHeader>
-        <DialogDescription className="sr-only">
-          Editor deviz: salvează versiuni și trimite documentul pe email către persoana de contact a locației.
-        </DialogDescription>
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 h-full">
-          <div className="lg:col-span-2 space-y-4 p-6 overflow-y-auto max-h-[calc(95vh-3rem)]">
-            <div className="flex items-center justify-between gap-3">
-              <div>
-                <h2 className="text-lg font-semibold">Editor deviz</h2>
-                <p className="text-sm text-muted-foreground">Flux separat de ofertă, cu produse și document proprii.</p>
-              </div>
-              <Badge variant={isPickedUp ? "default" : "secondary"}>
-                {isPickedUp ? "Tichet preluat" : "Disponibil după preluare"}
-              </Badge>
-            </div>
+      <ProductTableForm products={products} onProductsChange={(rows) => draft.edit({ products: rows })} disabled={locked} allowDecimalQuantity />
 
-            <ProductTableForm
-              products={products}
-              onProductsChange={setProducts}
-              disabled={!isPickedUp || saving || downloading}
-              allowDecimalQuantity
-            />
-
-            {autoDevizBreakdown && (
-              <div className="rounded border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
-                {autoDevizBreakdown.totalMinutes > 0 ? (
-                  <>
-                    Manopera a fost calculata automat din durata interventiei: {autoDevizBreakdown.totalMinutes} min total,{" "}
-                    {Math.max(Number(devizIncludedMinutesSetting) || 30, 0)} min incluse in linia standard,{" "}
-                    {autoDevizBreakdown.extraMinutes} min suplimentare facturate pentru{" "}
-                    {autoDevizBreakdown.techCount} {autoDevizBreakdown.techCount === 1 ? "tehnician" : "tehnicieni"}.
-                    Rezultatul este {autoDevizBreakdown.billableHours.toFixed(2)} ore facturabile pe linia
-                    &nbsp;<span className="font-medium">Manopera service</span>.
-                  </>
-                ) : (
-                  <>
-                    Liniile standard au fost generate automat. Nu s-a putut determina o durata valida a interventiei,
-                    asa ca linia <span className="font-medium">Manopera service</span> a fost initializata cu valoare 0.
-                  </>
-                )}
-              </div>
-            )}
-
-            <div className="space-y-3 rounded border p-4 bg-slate-50">
-              <div className="grid grid-cols-2 gap-3 max-w-md">
-                <div>
-                  <label className="block text-xs text-muted-foreground mb-1">TVA (%) — din Setări</label>
-                  <input
-                    type="text"
-                    inputMode="numeric"
-                    value={String(vatPercent)}
-                    readOnly
-                    className="w-full border rounded px-2 py-1 text-sm bg-muted text-muted-foreground cursor-not-allowed"
-                    title="Cota TVA se modifică în Setări → Sistem"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs text-muted-foreground mb-1">Discount (%)</label>
-                  <input
-                    type="text"
-                    inputMode="decimal"
-                    value={adjustmentInput}
-                    onChange={(e) => setAdjustmentInput(e.target.value)}
-                    onBlur={() => {
-                      const parsed = parseFloat(String(adjustmentInput).replace(",", "."))
-                      const safeValue = Number.isNaN(parsed) ? 0 : parsed
-                      setAdjustmentPercent(safeValue)
-                      setAdjustmentInput(String(safeValue))
-                    }}
-                    className="w-full border rounded px-2 py-1 text-sm bg-white"
-                    disabled={!isPickedUp || saving || downloading}
-                  />
-                </div>
-              </div>
-
-              <div className="rounded border bg-white p-3 text-sm">
-                <div>Subtotal: <strong>{total.toFixed(2)} lei</strong></div>
-                <div>Discount: <strong>-{(Number(adjustmentPercent) || 0).toFixed(0)}%</strong></div>
-                <div>Total după discount: <strong>{discountedTotal.toFixed(2)} lei</strong></div>
-              </div>
-
-              <div className="text-xs bg-blue-50 text-blue-800 border border-blue-200 rounded px-2 py-2">
-                {suggestedRecipient ? (
-                  <>
-                    <span className="font-medium">Devizul se va trimite la adresa de email: </span>
-                    <span>{suggestedRecipient}</span>
-                    {(presetLocationLabel || currentWork?.locatie || currentWork?.clientInfo?.locationName) ? (
-                      <span>{` (Locație: ${presetLocationLabel || currentWork?.locatie || currentWork?.clientInfo?.locationName || "-"})`}</span>
-                    ) : null}
-                  </>
-                ) : (
-                  <span>Nu există email valid pentru persoana de contact din locația tichetului.</span>
-                )}
-              </div>
-
-              {lastEmailDebug && (
-                <div className="text-xs bg-slate-50 text-slate-800 border border-slate-200 rounded px-2 py-2">
-                  <div>Status: <span className="font-mono">{String(lastEmailDebug.status)}</span></div>
-                  {lastEmailDebug.recipient ? <div>Către: <span className="font-mono">{String(lastEmailDebug.recipient)}</span></div> : null}
-                  {lastEmailDebug.api?.messageId ? <div>MessageID: <span className="font-mono">{String(lastEmailDebug.api.messageId)}</span></div> : null}
-                  {lastEmailDebug.apiError ? <div>API error: <span className="font-mono">{JSON.stringify(lastEmailDebug.apiError)}</span></div> : null}
-                </div>
-              )}
-            </div>
-
-            <div className="flex flex-wrap items-center justify-end gap-2">
-              {!isPickedUp && (
-                <span className="text-xs text-muted-foreground mr-auto">
-                  Editorul este disponibil după preluarea tichetului de către dispecer.
-                </span>
-              )}
-              <Button onClick={handleSave} disabled={saving || downloading || products.length === 0 || !isPickedUp}>
-                {saving ? "Se salvează..." : "Salvează"}
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                onClick={handleDownloadDeviz}
-                disabled={saving || downloading || (!products.length && !currentWork?.devizDocument?.url)}
-              >
-                <Download className="mr-2 h-4 w-4" />
-                {downloading ? "Se generează..." : "Descarcă deviz PDF"}
-              </Button>
-              <Button onClick={handleSendDeviz} disabled={saving || downloading || !canSendDeviz || !isPickedUp}>
-                Trimite deviz
-              </Button>
-              <Button variant="outline" onClick={() => onOpenChange(false)} disabled={saving || downloading}>
-                Închide
-              </Button>
-            </div>
-          </div>
-
-          <div className="space-y-3 p-6 overflow-y-auto max-h-[calc(95vh-3rem)] border-l bg-slate-50/40">
-            <div className="text-sm font-medium">Istoric versiuni deviz</div>
-            <div className="rounded border divide-y bg-white">
-              {versions.length > 0 ? (
-                versions.map((version, index) => (
-                  <div key={`${version.savedAt}-${index}`} className="p-3 text-sm">
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <div className="font-medium">{new Date(version.savedAt).toLocaleString("ro-RO")}</div>
-                        <div className="text-xs text-muted-foreground truncate">
-                          {version.savedBy || "-"} • Total: {Number(version.total || 0).toFixed(2)} lei
-                        </div>
-                      </div>
-                      <div className="flex gap-2">
-                        <Button size="sm" variant="outline" onClick={() => setViewIndex(index)}>
-                          Vizualizează
-                        </Button>
-                        <Button size="sm" onClick={() => handleRestore(index)} disabled={saving || downloading}>
-                          Restaurează
-                        </Button>
-                      </div>
-                    </div>
-                    {viewIndex === index && (
-                      <div className="mt-2 rounded bg-slate-50 p-2">
-                        {version.products?.length ? (
-                          <ul className="list-disc list-inside space-y-1 text-xs">
-                            {version.products.map((product, productIndex) => (
-                              <li key={`${version.savedAt}-${productIndex}`}>
-                                {product.name} - {product.quantity} x {product.price} = {product.total} lei
-                              </li>
-                            ))}
-                          </ul>
-                        ) : (
-                          <div className="text-xs text-muted-foreground">Fără produse</div>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                ))
-              ) : (
-                <div className="p-3 text-sm text-muted-foreground">Nu există versiuni salvate.</div>
-              )}
-            </div>
-          </div>
+      {autoDevizBreakdown && (
+        <div className="rounded border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+          {autoDevizBreakdown.totalMinutes > 0 ? (
+            <>
+              Manopera a fost calculata automat din durata interventiei: {autoDevizBreakdown.totalMinutes} min total,{" "}
+              {Math.max(Number(devizIncludedMinutesSetting) || 30, 0)} min incluse in linia standard,{" "}
+              {autoDevizBreakdown.extraMinutes} min suplimentare facturate pentru{" "}
+              {autoDevizBreakdown.techCount} {autoDevizBreakdown.techCount === 1 ? "tehnician" : "tehnicieni"}.
+              Rezultatul este {autoDevizBreakdown.billableHours.toFixed(2)} ore facturabile pe linia
+              &nbsp;<span className="font-medium">Manopera service</span>.
+            </>
+          ) : (
+            <>
+              Liniile standard au fost generate automat. Nu s-a putut determina o durata valida a interventiei,
+              asa ca linia <span className="font-medium">Manopera service</span> a fost initializata cu valoare 0.
+            </>
+          )}
         </div>
-      </DialogContent>
-    </Dialog>
+      )}
+
+      <DocumentTotals
+        vatPercent={vatPercent}
+        discountInput={adjustmentInput}
+        onDiscountChange={(value) => draft.edit({ adjustmentInput: value })}
+        onDiscountBlur={() => draft.edit({ adjustmentInput: String(adjustmentPercent) })}
+        disabled={locked}
+        subtotal={total}
+      />
+      <DocumentRecipient
+        kind="deviz"
+        loading={loading}
+        email={suggestedRecipient}
+        locationLabel={presetLocationLabel}
+        work={currentWork}
+        sent={lastEmailDebug}
+      />
+    </DocumentEditorWindow>
   )
 }

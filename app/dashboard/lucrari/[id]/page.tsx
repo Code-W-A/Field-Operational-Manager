@@ -30,6 +30,7 @@ import { Badge } from "@/components/ui/badge"
 import { Label } from "@/components/ui/label"
 import { OfferEditorDialog } from "./offer-editor-dialog"
 import { DevizEditorDialog } from "./deviz-editor-dialog"
+import { useTicketTexts } from "./use-ticket-texts"
 import { DownloadHistory } from "@/components/download-history"
 import { OfferEvidencePanel } from "@/components/offer/offer-evidence-panel"
 import { Textarea } from "@/components/ui/textarea"
@@ -347,6 +348,7 @@ export default function LucrarePage({ params }: { params: Promise<{ id: string }
   const { modification, loading: modificationLoading } = useModificationDetails(modificationId)
   
   const [lucrare, setLucrare] = useState<Lucrare | null>(null)
+  const { textField, readTicket } = useTicketTexts(lucrare, setLucrare)
   const [loading, setLoading] = useState(true)
   const isAssignedTehnician =
     role === "tehnician" && !!userData?.displayName && !!lucrare?.tehnicieni?.includes(userData.displayName)
@@ -1213,7 +1215,7 @@ export default function LucrarePage({ params }: { params: Promise<{ id: string }
     const preserveActiveTab = options?.preserveActiveTab ?? false
     const showToast = options?.showToast ?? false
     try {
-      const data = await getLucrareById(paramsId)
+      const data = await readTicket(paramsId)
       setLucrare(data)
 
       if (data) {
@@ -2013,9 +2015,9 @@ export default function LucrarePage({ params }: { params: Promise<{ id: string }
 
   if (isInstallationV1(lucrare)) return (
     <DashboardShell>
-      <InstallationManagement key={`${paramsId}-${installationRefresh}`} work={lucrare} onUpdate={setLucrare}>
+      <InstallationManagement key={paramsId} work={lucrare} onUpdate={setLucrare}>
         {({ pickupAction, busy, version, clientControls, documents }) => (
-          <InstallationWorkspace workId={paramsId} compact onEdit={handleEdit} pickupAction={pickupAction} managementBusy={busy} managementVersion={version}
+          <InstallationWorkspace key={installationRefresh} workId={paramsId} compact onEdit={handleEdit} pickupAction={pickupAction} managementBusy={busy} managementVersion={version}
             managementDocuments={role === "admin" || role === "dispecer" ? documents : undefined}
             ticketDetails={
             <>
@@ -3449,28 +3451,7 @@ export default function LucrarePage({ params }: { params: Promise<{ id: string }
                             <span className="font-semibold text-base mr-2">Dispecer:</span>
                             {isAdminOrDispatcher ? (
                               <Textarea
-                                value={lucrare.descriere || ""}
-                                onChange={(e) => {
-                                  const value = e.target.value
-                                  setLucrare((prev) => (prev ? { ...prev, descriere: value } : prev))
-                                }}
-                                onBlur={async () => {
-                                  if (!lucrare?.id) return
-                                  try {
-                                    setIsUpdating(true)
-                                    await updateLucrare(lucrare.id, { descriere: lucrare.descriere || "" })
-                                    toast({ title: "Actualizat", description: "Nota internă a dispecerului a fost salvată." })
-                                  } catch (error) {
-                                    console.error("Eroare la salvarea notei interne a dispecerului:", error)
-                                    toast({
-                                      title: "Eroare",
-                                      description: "Nu s-a putut salva nota internă a dispecerului.",
-                                      variant: "destructive",
-                                    })
-                                  } finally {
-                                    setIsUpdating(false)
-                                  }
-                                }}
+                                {...textField("descriere")}
                                 className="min-h-[72px] text-sm mt-2"
                                 disabled={isUpdating}
                                 placeholder="Adăugați notă internă pentru acest tichet..."
@@ -3509,28 +3490,7 @@ export default function LucrarePage({ params }: { params: Promise<{ id: string }
                               <span className="font-semibold text-base mr-2">Dispecer:</span>
                               {isAdminOrDispatcher ? (
                                 <Textarea
-                                  value={lucrare.descriere || ""}
-                                  onChange={(e) => {
-                                    const value = e.target.value
-                                    setLucrare((prev) => (prev ? { ...prev, descriere: value } : prev))
-                                  }}
-                                  onBlur={async () => {
-                                    if (!lucrare?.id) return
-                                    try {
-                                      setIsUpdating(true)
-                                      await updateLucrare(lucrare.id, { descriere: lucrare.descriere || "" })
-                                      toast({ title: "Actualizat", description: "Nota internă a dispecerului a fost salvată." })
-                                    } catch (error) {
-                                      console.error("Eroare la salvarea notei interne a dispecerului:", error)
-                                      toast({
-                                        title: "Eroare",
-                                        description: "Nu s-a putut salva nota internă a dispecerului.",
-                                        variant: "destructive",
-                                      })
-                                    } finally {
-                                      setIsUpdating(false)
-                                    }
-                                  }}
+                                  {...textField("descriere")}
                                   className="min-h-[72px] text-sm mt-2"
                                   disabled={isUpdating}
                                   placeholder="Adăugați notă internă pentru acest tichet..."
@@ -3960,22 +3920,7 @@ export default function LucrarePage({ params }: { params: Promise<{ id: string }
                           <Label htmlFor="comentariiOferta" className="text-sm font-medium text-blue-800">Comentarii ofertă</Label>
                           <Textarea
                             id="comentariiOferta"
-                            value={lucrare.comentariiOferta || ""}
-                            onChange={(e) => {
-                              setLucrare(prev => prev ? { ...prev, comentariiOferta: e.target.value } : prev)
-                            }}
-                            onBlur={async () => {
-                              try {
-                                setIsUpdating(true)
-                                await updateLucrare(lucrare.id!, { comentariiOferta: lucrare.comentariiOferta || "" })
-                                toast({ title: "Actualizat", description: "Comentariile ofertei au fost salvate." })
-                              } catch (error) {
-                                console.error("Eroare la salvarea comentariilor ofertei:", error)
-                                toast({ title: "Eroare", description: "Nu s-au putut salva comentariile.", variant: "destructive" })
-                              } finally {
-                                setIsUpdating(false)
-                              }
-                            }}
+                            {...textField("comentariiOferta")}
                             placeholder="Detalii relevante pentru ofertă..."
                             className="min-h-[80px] text-sm"
                             disabled={isUpdating}
@@ -4395,32 +4340,6 @@ export default function LucrarePage({ params }: { params: Promise<{ id: string }
                   </div>
                 )}
 
-                {/* Adminii/dispecerii pot pregăti oferta înainte de preluare; celelalte roluri păstrează regula existentă. */}
-                {lucrare && role !== "tehnician" && (lucrare.preluatDispecer || isAdminOrDispatcher) && lucrare.statusLucrare !== 'Arhivată' && !isCanceled && (
-                  <OfferEditorDialog
-                    lucrareId={lucrare.id!}
-                    open={isOfferEditorOpen}
-                    onOpenChange={setIsOfferEditorOpen}
-                    initialProducts={(lucrare as any).products || []}
-                    presetLocationLabel={[clientDisplay.contact.location, clientDisplay.contact.address].filter(Boolean).join(" — ")}
-                  />
-                )}
-
-                {lucrare && role !== "tehnician" && lucrare.preluatDispecer && lucrare.statusLucrare !== 'Arhivată' && !isCanceled && (
-                  <DevizEditorDialog
-                    lucrareId={lucrare.id!}
-                    open={isDevizEditorOpen}
-                    onOpenChange={(nextOpen) => {
-                      setIsDevizEditorOpen(nextOpen)
-                      if (!nextOpen) {
-                        void refreshLucrare({ showToast: false })
-                      }
-                    }}
-                    initialProducts={Array.isArray((lucrare as any).devizProducts) ? (lucrare as any).devizProducts : []}
-                    presetLocationLabel={[clientDisplay.contact.location, clientDisplay.contact.address].filter(Boolean).join(" — ")}
-                  />
-                )}
-
                 {/* Mesaj informativ când lucrarea nu este încă preluată */}
                 {isAdminOrDispatcher && lucrare.statusLucrare === "Finalizat" && !lucrare.preluatDispecer && (
                   <div className="p-4 border rounded-md bg-gray-50 border-gray-200">
@@ -4786,6 +4705,38 @@ export default function LucrarePage({ params }: { params: Promise<{ id: string }
       <DevDebugPanel lucrare={lucrare} />
 
       {editDialog}
+
+      {/* Editoarele plutesc peste pagină: stau în afara taburilor, ca să rămână deschise la schimbarea tabului. */}
+      {/* Adminii/dispecerii pot pregăti oferta înainte de preluare; celelalte roluri păstrează regula existentă. */}
+      {lucrare && role !== "tehnician" && (lucrare.preluatDispecer || isAdminOrDispatcher) && lucrare.statusLucrare !== 'Arhivată' && !isCanceled && (
+        <OfferEditorDialog
+          lucrareId={lucrare.id!}
+          open={isOfferEditorOpen}
+          onOpenChange={(nextOpen) => {
+            setIsOfferEditorOpen(nextOpen)
+            if (!nextOpen) {
+              void refreshLucrare({ showToast: false })
+            }
+          }}
+          initialProducts={(lucrare as any).products || []}
+          presetLocationLabel={[clientDisplay.contact.location, clientDisplay.contact.address].filter(Boolean).join(" — ")}
+        />
+      )}
+
+      {lucrare && role !== "tehnician" && lucrare.preluatDispecer && lucrare.statusLucrare !== 'Arhivată' && !isCanceled && (
+        <DevizEditorDialog
+          lucrareId={lucrare.id!}
+          open={isDevizEditorOpen}
+          onOpenChange={(nextOpen) => {
+            setIsDevizEditorOpen(nextOpen)
+            if (!nextOpen) {
+              void refreshLucrare({ showToast: false })
+            }
+          }}
+          initialProducts={Array.isArray((lucrare as any).devizProducts) ? (lucrare as any).devizProducts : []}
+          presetLocationLabel={[clientDisplay.contact.location, clientDisplay.contact.address].filter(Boolean).join(" — ")}
+        />
+      )}
 
     </DashboardShell>
 

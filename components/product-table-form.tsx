@@ -61,7 +61,7 @@ export function ProductTableForm({
   const [editingId, setEditingId] = React.useState<string | null>(null)
   const [draft, setDraft] = React.useState<ProductItem | null>(null)
   const [numberDrafts, setNumberDrafts] = React.useState<Record<string, string>>({})
-  const lastFocusedFieldIdRef = React.useRef<string | null>(null)
+  const lastFocusedFieldRef = React.useRef<HTMLInputElement | HTMLTextAreaElement | null>(null)
 
   const editingIndex = products.findIndex((product) => product.id === editingId)
   const numberText = (value: number) => requireCompleteRows
@@ -109,18 +109,14 @@ export function ProductTableForm({
 
   React.useEffect(() => {
     const handleWindowFocus = () => {
-      const id = lastFocusedFieldIdRef.current
-      if (!id) return
-      const el = document.getElementById(id) as HTMLInputElement | HTMLTextAreaElement | null
-      if (el) {
-        try {
-          el.focus()
-          const val = (el as HTMLInputElement).value || ""
-          if (typeof (el as HTMLInputElement).setSelectionRange === "function") {
-            (el as HTMLInputElement).setSelectionRange(val.length, val.length)
-          }
-        } catch {}
-      }
+      const el = lastFocusedFieldRef.current
+      const active = document.activeElement
+      // Only a lost focus is put back: by now the user may be in another field, even of a second table.
+      if (!el?.isConnected || active === el || (active && !active.contains(el))) return
+      try {
+        el.focus()
+        el.setSelectionRange(el.value.length, el.value.length)
+      } catch {}
     }
     const handleVisibility = () => {
       if (document.visibilityState === "visible") handleWindowFocus()
@@ -283,7 +279,7 @@ export function ProductTableForm({
                         className="min-h-[72px] w-full resize-y text-sm leading-relaxed"
                         disabled={disabled}
                         rows={3}
-                        onFocus={(e) => { lastFocusedFieldIdRef.current = e.currentTarget.id }}
+                        onFocus={(e) => { lastFocusedFieldRef.current = e.currentTarget }}
                       />
                       {fieldError(idx, "name")}
                     </td>
@@ -307,7 +303,7 @@ export function ProductTableForm({
                         disabled={disabled}
                         className="h-9 text-right text-sm tabular-nums"
                         onFocus={(e) => {
-                          lastFocusedFieldIdRef.current = e.currentTarget.id
+                          lastFocusedFieldRef.current = e.currentTarget
                           setNumberDrafts((prev) => ({ ...prev, [priceKey]: numberText(p.price) }))
                         }}
                         onBlur={() => clearNumberDraft(p.id, "price")}
@@ -333,7 +329,7 @@ export function ProductTableForm({
                         disabled={disabled}
                         className="h-9 text-right text-sm tabular-nums"
                         onFocus={(e) => {
-                          lastFocusedFieldIdRef.current = e.currentTarget.id
+                          lastFocusedFieldRef.current = e.currentTarget
                           setNumberDrafts((prev) => ({ ...prev, [quantityKey]: numberText(p.quantity) }))
                         }}
                         onBlur={() => clearNumberDraft(p.id, "quantity")}

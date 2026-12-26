@@ -1,6 +1,6 @@
 import test from "node:test"
 import assert from "node:assert/strict"
-import { resolveRecipientEmailForLocation as resolve } from "./shared"
+import { discountPercent, editorProducts, resolveRecipientEmailForLocation as resolve } from "./shared"
 
 const work = {
   locationId: "loc-1", persoanaContact: "Marf Admin", locatie: "Avangarde Home",
@@ -59,4 +59,19 @@ test("contact ID distinguishes identical names and deleted IDs cannot choose ano
   assert.equal(resolve(client, { ...work, persoanaContact: "Admin" }), null)
   assert.equal(resolve(client, { ...work, contactId: "deleted" }), null)
   assert.equal(resolve(client, { ...work, locationId: "deleted" }), null)
+})
+
+test("the discount is read as typed, with a comma or a dot; without a number there is none", () => {
+  for (const [typed, percent] of [["10", 10], ["7,5", 7.5], ["7.5", 7.5], ["", 0], ["-", 0]] as const) {
+    assert.equal(discountPercent(typed), percent, typed)
+  }
+})
+
+test("saved rows without an id or a total get what the offer and deviz editors need", () => {
+  const row = { name: "Cabluri", um: "buc", quantity: 2, price: 482 }
+  assert.deepEqual(editorProducts([row, { ...row, id: "b", total: 900 }]), [
+    { ...row, id: "product-0", total: 964 },
+    { ...row, id: "b", total: 900 },
+  ])
+  assert.deepEqual(editorProducts(undefined), [])
 })

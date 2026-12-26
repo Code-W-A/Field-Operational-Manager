@@ -7,8 +7,8 @@ import {
   getLucrareById,
   updateLucrare,
   type Lucrare,
-  type ProductItem,
 } from "@/lib/firebase/firestore";
+import { editorProducts } from "@/lib/work-documents/shared";
 import { OfferEditorDialog } from "@/app/dashboard/lucrari/[id]/offer-editor-dialog";
 import { DevizEditorDialog } from "@/app/dashboard/lucrari/[id]/deviz-editor-dialog";
 import { DocumentUpload } from "@/components/document-upload";
@@ -20,16 +20,6 @@ import { toast } from "@/hooks/use-toast";
 import { InstallationHeaderAction } from "./header-action";
 import { installationApi, installationRequest } from "@/lib/installations/client";
 import type { InstallationListResponse } from "@/types/installation";
-
-function editorProducts(
-  products: (ProductItem & { id?: string; total?: number })[] = [],
-) {
-  return products.map((product, index) => ({
-    ...product,
-    id: product.id || `product-${index}`,
-    total: product.total ?? product.quantity * product.price,
-  }));
-}
 
 type InstallationManagementSlots = {
   pickupAction?: (blockedReason?: string, currentWork?: InstallationListResponse["work"], eligibility?: NonNullable<InstallationListResponse["managementActions"]>["pickup"]) => ReactNode;
@@ -73,6 +63,8 @@ export function InstallationManagement({
     ["Arhivată", "Anulat", "Anulată"].includes(work.statusLucrare),
   );
   const offerSent = Number(work.offerSendCount || 0) > 0;
+  // The comments are saved on leaving their field, often by the very click on an editor's button.
+  const editorsBlocked = Boolean(busy) && busy !== "comments";
 
   async function refresh() {
     const fresh = await getLucrareById(work.id!, { serverOnly: true });
@@ -169,14 +161,14 @@ export function InstallationManagement({
           </div>
           <Button
             variant="outline"
-            disabled={!work.necesitaOferta || Boolean(busy)}
+            disabled={!work.necesitaOferta || editorsBlocked}
             onClick={() => setOfferOpen(true)}
           >
             <FileText className="mr-2 h-4 w-4" /> Editor ofertă
           </Button>
           <Button
             variant="outline"
-            disabled={!work.preluatDispecer || Boolean(busy)}
+            disabled={!work.preluatDispecer || editorsBlocked}
             onClick={() => setDevizOpen(true)}
           >
             <FileText className="mr-2 h-4 w-4" /> Editor deviz

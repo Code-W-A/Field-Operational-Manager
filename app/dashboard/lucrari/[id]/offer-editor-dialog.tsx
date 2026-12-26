@@ -4,11 +4,6 @@ import { EmailAttachmentsField } from "@/components/offer/email-attachments-fiel
 import { validateOfferEmailSize, type OfferEmailAttachment } from "@/lib/offer/email-attachments"
 import { workArrayUnion as arrayUnion } from "@/lib/installations/management-client"
 import { useEffect, useMemo, useState } from "react"
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
-import { useFloatingDialog } from "@/components/ui/floating-dialog"
-import { Button } from "@/components/ui/button"
-import { Badge } from "@/components/ui/badge"
-import { CheckCircle, Download, XCircle } from "lucide-react"
 import { ProductTableForm, type ProductItem } from "@/components/product-table-form"
 import { updateLucrare, getLucrareById, getClientById, addUserLogEntry } from "@/lib/firebase/firestore"
 import { useAuth } from "@/contexts/AuthContext"
@@ -18,6 +13,8 @@ import { useTargetList, useTargetValue } from "@/hooks/use-settings"
 import {
   blobToBase64,
   buildPricingConditions,
+  discountPercent,
+  editorProducts,
   resolveLocationForWork,
   resolveRecipientEmailForLocation,
   triggerBlobDownload,
@@ -32,9 +29,12 @@ import {
 import { loadWorkDocumentRecipient } from "@/lib/work-documents/recipient"
 import { buildOfferEmailContent } from "@/lib/work-documents/offer-email-content"
 import { validateTicketOfferForSend } from "@/lib/work-documents/ticket-offer-validation"
+import { parseCrmOfferConditions } from "@/lib/crm/offer-conditions"
 import { loadDocumentClientSnapshot } from "@/lib/work-documents/load-document-client"
 import type { DocumentClientSnapshot } from "@/lib/work-documents/document-client-snapshot"
 import { DEFAULT_OFFER_VAT_PERCENT, getDefaultOfferVatPercent } from "@/lib/settings/offer-vat"
+import { DocumentEditorWindow, DocumentRecipient, DocumentTotals } from "./document-editor-window"
+import { useDocumentDraft } from "./use-document-draft"
 
 interface OfferEditorDialogProps {
   lucrareId: string
@@ -58,24 +58,37 @@ type OfferVersion = {
   conditions?: string[]
 }
 
+/** What can be changed in the offer. */
+interface OfferContent {
+  products: ProductItem[]
+  termsPayment: string
+  termsDelivery: string
+  termsInstallation: string
+  adjustmentInput: string
+  emailAttachments: OfferEmailAttachment[]
+}
+
 export function OfferEditorDialog({ lucrareId, open, onOpenChange, initialProducts = [], presetLocationLabel }: OfferEditorDialogProps) {
-  const floating = useFloatingDialog(open)
   const { userData } = useAuth()
   const canPrepareBeforePickup = userData?.role === "admin" || userData?.role === "dispecer"
-  const [products, setProducts] = useState<ProductItem[]>(initialProducts)
-  const [emailAttachments, setEmailAttachments] = useState<OfferEmailAttachment[]>([])
+  const draft = useDocumentDraft<OfferContent>("offer", lucrareId, {
+    products: initialProducts,
+    termsPayment: "",
+    termsDelivery: "",
+    termsInstallation: "",
+    adjustmentInput: "",
+    emailAttachments: [],
+  })
+  const { products, termsPayment, termsDelivery, termsInstallation, adjustmentInput, emailAttachments } = draft.content
+  const adjustmentPercent = discountPercent(adjustmentInput)
   const [attachmentsBusy, setAttachmentsBusy] = useState(false)
   const [saving, setSaving] = useState(false)
   const [versions, setVersions] = useState<OfferVersion[]>([])
-  const [viewIndex, setViewIndex] = useState<number | null>(null)
+  const [loading, setLoading] = useState(true)
   const [vatPercent, setVatPercent] = useState<number>(DEFAULT_OFFER_VAT_PERCENT)
-  const [adjustmentPercent, setAdjustmentPercent] = useState<number>(0)
-  const [adjustmentInput, setAdjustmentInput] = useState<string>("")
   const [isPickedUp, setIsPickedUp] = useState<boolean>(true)
   const [statusOferta, setStatusOferta] = useState<string | undefined>(undefined)
   const [editingNewVersion, setEditingNewVersion] = useState(false)
-  const [baselineProducts, setBaselineProducts] = useState<ProductItem[]>(initialProducts)
-  const [initialVersionsCount, setInitialVersionsCount] = useState(0)
   const [canSendOffer, setCanSendOffer] = useState(false)
   const [previewingPdf, setPreviewingPdf] = useState(false)
   const [downloadingVersionIndex, setDownloadingVersionIndex] = useState<number | null>(null)
@@ -86,9 +99,6 @@ export function OfferEditorDialog({ lucrareId, open, onOpenChange, initialProduc
   const [rejectionReason, setRejectionReason] = useState<string | null>(null)
   // last send diagnostics (for screenshots / support)
   const [lastEmailDebug, setLastEmailDebug] = useState<any>(null)
-  const [termsPayment, setTermsPayment] = useState<string>("")
-  const [termsDelivery, setTermsDelivery] = useState<string>("")
-  const [termsInstallation, setTermsInstallation] = useState<string>("")
   const { value: offerValidityDays } = useTargetValue<number>("offer.validityDays")
   const { items: paymentTermOptions } = useTargetList("offer.paymentTermsOptions")
   const { items: deliveryTermOptions } = useTargetList("offer.deliveryTermsOptions")
@@ -111,42 +121,48 @@ export function OfferEditorDialog({ lucrareId, open, onOpenChange, initialProduc
     } catch {}
   }
 
-useEffect(() => {
-  // Actualizăm mereu baseline-ul din props
-  setBaselineProducts(initialProducts || [])
-  // Nu suprascriem produsele în timp ce dialogul este deschis și există deja rânduri (nesalvate)
-  if (!open) {
-    setProducts(initialProducts || [])
-    return
-  }
-  if (!products || products.length === 0) {
-    setProducts(initialProducts || [])
-  }
-  // altfel, păstrăm lista curentă (rânduri noi incluse)
-// eslint-disable-next-line react-hooks/exhaustive-deps
-}, [initialProducts, open])
-
+  // Read at each opening: the page behind does not know what was saved here since it was loaded.
   useEffect(() => {
+    if (!open) return
+    let active = true
+
     const load = async () => {
       setClientData(null)
-      const current = await getLucrareById(lucrareId, { serverOnly: true })
-      const loadedVersions = ((current as any)?.offerVersions || []) as any
-      setVersions(loadedVersions)
-      setEmailAttachments((current as any)?.emailAttachments || loadedVersions[loadedVersions.length - 1]?.emailAttachments || [])
-      setIsPickedUp(Boolean((current as any)?.preluatDispecer))
-      setStatusOferta((current as any)?.statusOferta)
+      const [current, vat] = await Promise.all([
+        getLucrareById(lucrareId, { serverOnly: true }) as Promise<any>,
+        getDefaultOfferVatPercent(),
+      ])
+      if (!active) return
+      const savedVersions: OfferVersion[] = current?.offerVersions || []
+      const last = savedVersions[savedVersions.length - 1]
+      const terms = parseCrmOfferConditions(current?.conditiiOferta)
+      const found = draft.read({
+        products: editorProducts(current?.products),
+        termsPayment: terms.payment,
+        termsDelivery: terms.delivery,
+        termsInstallation: terms.installation,
+        adjustmentInput: typeof last?.adjustmentInput === "string" ? last.adjustmentInput : String(Number(current?.offerAdjustmentPercent) || 0),
+        emailAttachments: current?.emailAttachments || last?.emailAttachments || [],
+      }, savedVersions.length)
+      setVersions(savedVersions)
+      setIsPickedUp(Boolean(current?.preluatDispecer))
+      setStatusOferta(current?.statusOferta)
+      // What was typed over a sent offer belongs to its new version.
+      setEditingNewVersion(found && current?.statusOferta === "OFERTAT")
       setCurrentWork(current)
+      setVatPercent(vat)
+
       try {
-        const resp = (current as any)?.offerResponse
-        const acceptedSnapshotAt = (current as any)?.acceptedOfferSnapshot?.savedAt || null
-        const versionAt = (current as any)?.offerActionVersionSavedAt || null
+        const resp = current?.offerResponse
+        const acceptedSnapshotAt = current?.acceptedOfferSnapshot?.savedAt || null
+        const versionAt = current?.offerActionVersionSavedAt || null
         if (resp?.status === 'accept') {
           setAcceptedSavedAt(acceptedSnapshotAt ? String(acceptedSnapshotAt) : (versionAt ? String(versionAt) : null))
           setRejectedSavedAt(null)
           setRejectionReason(null)
         } else if (resp?.status === 'reject') {
           setAcceptedSavedAt(null)
-          const rejAt = versionAt || (current as any)?.offerActionSnapshot?.savedAt || null
+          const rejAt = versionAt || current?.offerActionSnapshot?.savedAt || null
           setRejectedSavedAt(rejAt ? String(rejAt) : null)
           setRejectionReason(resp?.reason ? String(resp.reason) : null)
         } else {
@@ -155,46 +171,25 @@ useEffect(() => {
           setRejectionReason(null)
         }
       } catch {}
-      try {
-        // Backward-compatible: unele lucrări au doar clientInfo.id, altele au clientId.
-        const cid = (current as any)?.clientId || (current as any)?.clientInfo?.id
-        if (cid) {
-          const c = await getClientById(String(cid), { serverOnly: true })
-          setClientData(c)
-        } else {
-          setClientData(null)
-        }
-      } catch {
-        setClientData(null)
-      }
-      {
-        setVatPercent(await getDefaultOfferVatPercent())
-        const rawAdj = (current as any)?.offerAdjustmentPercent
-        const nextAdj = (typeof rawAdj === 'number') ? Number(rawAdj) : 0
-        setAdjustmentPercent(nextAdj)
-        const savedAdjustmentInput = loadedVersions[loadedVersions.length - 1]?.adjustmentInput
-        setAdjustmentInput(typeof savedAdjustmentInput === 'string' ? savedAdjustmentInput : String(nextAdj))
-      }
-      // Initialize dynamic terms from existing conditiiOferta if present
-      try {
-        const conds: string[] = Array.isArray((current as any)?.conditiiOferta) ? ((current as any).conditiiOferta as string[]) : []
-        const findByPrefix = (prefix: string) => conds.find((c) => String(c || '').toLowerCase().startsWith(prefix))
-        const p = findByPrefix('plata:')
-        const l = findByPrefix('livrare:')
-        const i = findByPrefix('instalare:')
-        setTermsPayment(p ? p.replace(/^plata:\s*/i, '').trim() : '')
-        setTermsDelivery(l ? l.replace(/^livrare:\s*/i, '').trim() : '')
-        setTermsInstallation(i ? i.replace(/^instalare:\s*/i, '').trim() : '')
-      } catch {}
 
-      // Permit "Trimite ofertă" doar dacă există o versiune salvată și nu suntem în editare de versiune nouă
-      setCanSendOffer(Array.isArray(loadedVersions) && loadedVersions.length > 0 && !editingNewVersion)
+      // Backward-compatible: unele lucrări au doar clientInfo.id, altele au clientId.
+      const clientId = current?.clientId || current?.clientInfo?.id
+      const client = clientId
+        ? await getClientById(String(clientId), { serverOnly: true }).catch(() => null)
+        : null
+      if (active) setClientData(client)
     }
-    if (open) void load().catch(() => {
-      setClientData(null)
-      toast({ title: "Eroare încărcare", description: "Nu s-au putut încărca datele actuale ale tichetului.", variant: "destructive" })
+
+    void load().catch(() => {
+      if (active) toast({ title: "Eroare încărcare", description: "Nu s-au putut încărca datele actuale ale tichetului.", variant: "destructive" })
+    }).finally(() => {
+      if (active) setLoading(false)
     })
-  }, [open, lucrareId, editingNewVersion])
+    return () => {
+      active = false
+      setLoading(true)
+    }
+  }, [open, lucrareId])
 
   // no manual recipient selection; display-only suggestion handled via suggestedRecipient
 
@@ -208,64 +203,24 @@ useEffect(() => {
   }, [clientData, currentWork])
 
   const total = useMemo(() => products.reduce((s, p) => s + (p.total || 0), 0), [products])
-  // Discount as percentage applied to subtotal (acts like a discount)
-  const discountedTotal = useMemo(() => {
-    const adj = Number(adjustmentPercent) || 0
-    return total * (1 - adj / 100)
-  }, [total, adjustmentPercent])
-  const totalWithVAT = useMemo(() => discountedTotal * (1 + (Number(vatPercent) || 0) / 100), [discountedTotal, vatPercent])
 
-  // Persist draft locally so rows added are not lost if dialog is closed without save
-  const draftStorageKey = useMemo(() => `offerDraft:${lucrareId}`, [lucrareId])
-
-  // Load draft on open (if exists)
+  // A saved version is needed before sending; one that is being prepared does not count yet.
   useEffect(() => {
-    if (!open) return
-    try {
-      const raw = typeof window !== 'undefined' ? localStorage.getItem(draftStorageKey) : null
-      if (!raw) return
-      const parsed = JSON.parse(raw)
-      if (Array.isArray(parsed?.products)) {
-        setProducts(parsed.products as ProductItem[])
-      }
-    } catch {}
-  }, [open, draftStorageKey])
-
-  // Save draft whenever products change (debounced by event loop naturally; lightweight)
-  useEffect(() => {
-    try {
-      if (typeof window === 'undefined') return
-      const payload = JSON.stringify({ products, updatedAt: new Date().toISOString() })
-      localStorage.setItem(draftStorageKey, payload)
-    } catch {}
-  }, [products, draftStorageKey])
-
-  // Nu populăm automat rânduri demo când dialogul este deschis – lăsăm gol implicit
-
-  // When versions load, remember initial count to know if a save created a new version
-  useEffect(() => {
-    if (open) {
-      setInitialVersionsCount(versions?.length || 0)
-      // Dacă există deja versiuni salvate, permitem trimiterea; altfel așteptăm un Save
-      setCanSendOffer((versions?.length || 0) > 0 && !editingNewVersion)
-    }
-  }, [open, versions?.length, editingNewVersion])
+    if (open) setCanSendOffer(versions.length > 0 && !editingNewVersion)
+  }, [open, versions.length, editingNewVersion])
 
   const handleSave = async () => {
     if (attachmentsBusy || saving) return
     try {
       setSaving(true)
-      // determinăm baseline: ultima versiune sau baseline-ul din deschidere
-      const last = versions && versions.length ? versions[versions.length - 1] : undefined
-      const baseline = last?.products?.length ? last.products : baselineProducts
-      const adjToSave = (() => { const n = parseFloat(String(adjustmentInput).replace(',', '.')); return isNaN(n) ? 0 : n })()
-      const versionTotal = total * (1 - adjToSave / 100)
+      const last = versions[versions.length - 1]
+      const versionTotal = total * (1 - adjustmentPercent / 100)
       const conditiiOferta = buildPricingConditions(termsPayment, termsDelivery, termsInstallation)
-      const changed = JSON.stringify(emailAttachments) !== JSON.stringify(last?.emailAttachments || []) || JSON.stringify(products) !== JSON.stringify(baseline) || (last?.total ?? 0) !== versionTotal
+      const changed = JSON.stringify(emailAttachments) !== JSON.stringify(last?.emailAttachments || []) || JSON.stringify(products) !== JSON.stringify(last?.products) || (last?.total ?? 0) !== versionTotal
         || JSON.stringify(conditiiOferta) !== JSON.stringify(last?.conditions || currentWork?.conditiiOferta || [])
-        || last?.vatPercent !== vatPercent || last?.adjustmentPercent !== adjToSave
+        || last?.vatPercent !== vatPercent || last?.adjustmentPercent !== adjustmentPercent
         || (last?.adjustmentInput !== undefined && last.adjustmentInput !== adjustmentInput)
-      if (!changed && !editingNewVersion) {
+      if (!changed && !editingNewVersion && !draft.unsaved) {
         // Nu activăm trimiterea fără o salvare explicită a modificărilor
         setCanSendOffer((versions?.length || 0) > 0 && !editingNewVersion)
         return
@@ -286,7 +241,7 @@ useEffect(() => {
         total: versionTotal,
         products: savedProducts,
         vatPercent: Number(vatPercent) || 0,
-        adjustmentPercent: adjToSave,
+        adjustmentPercent,
         adjustmentInput,
         conditions: conditiiOferta,
       }
@@ -298,17 +253,16 @@ useEffect(() => {
         // Save discounted total as the effective offer total
         offerTotal: versionTotal,
         offerVAT: Number(vatPercent) || 0,
-        offerAdjustmentPercent: adjToSave,
+        offerAdjustmentPercent: adjustmentPercent,
         offerVersions: arrayUnion(version) as any,
         conditiiOferta: conditiiOferta as any,
       } as any)
+      draft.store({ ...draft.content, products: savedProducts }, newVersions.length)
       setVersions(newVersions)
-      setBaselineProducts(products)
       setEditingNewVersion(false)
       // allow sending after a new version is created și păstrăm dialogul deschis
       setCanSendOffer(true)
-      // clear draft after successful save
-      try { if (typeof window !== 'undefined') localStorage.removeItem(draftStorageKey) } catch {}
+      toast({ title: "Ofertă salvată", description: "Versiunea curentă a fost salvată." })
       void fetch(`/api/lucrari/${encodeURIComponent(lucrareId)}/offer-prepared`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -330,14 +284,10 @@ useEffect(() => {
     try {
       setSaving(true)
       const v = versions[index]
+      const restored = { products: v.products, emailAttachments: v.emailAttachments || [] }
       // Restaurăm produsele și totalul fără a crea o versiune nouă în istoric
-      await updateLucrare(lucrareId, {
-        products: v.products,
-        emailAttachments: v.emailAttachments || [],
-        offerTotal: v.total,
-      } as any)
-      setProducts(v.products)
-      setEmailAttachments(v.emailAttachments || [])
+      await updateLucrare(lucrareId, { ...restored, offerTotal: v.total } as any)
+      draft.store(restored)
       // Istoricul rămâne neschimbat (nu adăugăm o versiune nouă)
     } finally {
       setSaving(false)
@@ -345,7 +295,9 @@ useEffect(() => {
   }
 
   const canEditOffer = (isPickedUp || canPrepareBeforePickup) && statusOferta !== "OFERTAT"
-  const effectiveDisabled = !canEditOffer && !editingNewVersion
+  // Until the ticket is read, nothing can be typed over it.
+  const unread = loading || !draft.ready
+  const locked = unread || saving || (!canEditOffer && !editingNewVersion)
   const sendFieldErrors = validateTicketOfferForSend({
     products, conditions: buildPricingConditions(termsPayment, termsDelivery, termsInstallation),
     vat: vatPercent, adjustmentPercent: adjustmentInput,
@@ -358,14 +310,19 @@ useEffect(() => {
     || vatPercent !== (savedOffer.vatPercent ?? vatPercent)
     || Number(adjustmentInput.replace(',', '.')) !== (savedOffer.adjustmentPercent ?? currentWork?.offerAdjustmentPercent ?? 0)
   )
+  const needsSave = hasUnsavedOfferChanges || draft.unsaved
   const canPreviewOfferPdf =
     (isPickedUp || canPrepareBeforePickup) && (statusOferta !== "OFERTAT" || editingNewVersion) && products.length > 0
   const startNewVersion = () => {
-    const last = versions && versions.length ? versions[versions.length - 1] : undefined
-    const seed = last?.products?.length ? last.products : products
-    setProducts(seed)
+    if (savedOffer?.products?.length) draft.edit({ products: savedOffer.products })
     setEditingNewVersion(true)
     setCanSendOffer(false)
+  }
+
+  // Giving up the changes to a sent offer also gives up its new version.
+  const discardChanges = () => {
+    draft.discard()
+    setEditingNewVersion(false)
   }
 
   const handleDownloadOfferPreview = async () => {
@@ -461,7 +418,7 @@ useEffect(() => {
       toast({ title: "Oferta este incompletă", description: Object.values(sendFieldErrors).join(" "), variant: "destructive" })
       return
     }
-    if (hasUnsavedOfferChanges) {
+    if (needsSave) {
       toast({ title: "Salvați oferta", description: "Salvați modificările înainte de trimitere.", variant: "destructive" })
       return
     }
@@ -690,8 +647,6 @@ useEffect(() => {
         categorie: "Email",
       })
   
-      // curăță draft
-      try { if (typeof window !== 'undefined') localStorage.removeItem(draftStorageKey) } catch {}
     } catch (e) {
       console.warn('Trimitere ofertă eșuată', e)
       const msg = e instanceof Error ? e.message : 'Nu s-a putut trimite emailul.'
@@ -711,332 +666,111 @@ useEffect(() => {
   }
   
 
-  // Helper: reset all local editor states to initial values
-  const resetEditorForm = () => {
-    try { if (typeof window !== 'undefined') localStorage.removeItem(draftStorageKey) } catch {}
-    setEmailAttachments([])
-    setProducts(initialProducts || [])
-    setBaselineProducts(initialProducts || [])
-    setAdjustmentPercent(0)
-    setAdjustmentInput("")
-    setTermsPayment("")
-    setTermsDelivery("")
-    setTermsInstallation("")
-    setEditingNewVersion(false)
-    setCanSendOffer(false)
-    void getDefaultOfferVatPercent().then(setVatPercent)
-  }
+  const busy = attachmentsBusy || saving || previewingPdf || downloadingVersionIndex !== null
+  const waitsForPickup = !isPickedUp && !canPrepareBeforePickup
+  const frozen = statusOferta === "OFERTAT" && !editingNewVersion
+  const termFields = [
+    { key: "payment", label: "Termen de plată", value: termsPayment, setValue: (value: string) => draft.edit({ termsPayment: value }), options: paymentTermOptions, placeholder: "ex: 100% în avans" },
+    { key: "delivery", label: "Termen de livrare", value: termsDelivery, setValue: (value: string) => draft.edit({ termsDelivery: value }), options: deliveryTermOptions, placeholder: "ex: 30 zile lucrătoare de la plată" },
+    { key: "installation", label: "Termen de instalare", value: termsInstallation, setValue: (value: string) => draft.edit({ termsInstallation: value }), options: installationTermOptions, placeholder: "ex: 1-2 zile lucrătoare de la livrare" },
+  ]
 
   return (
-    <Dialog open={open} modal={!floating.enabled} onOpenChange={(isOpen) => {
-      if (attachmentsBusy || saving) return
-      if (!isOpen) {
-        resetEditorForm()
-      }
-      onOpenChange(isOpen)
-    }}>
-      <DialogHeader >
-        {/* <DialogTitle className="my-4">Editor ofertă</DialogTitle> */}
-      </DialogHeader>
-      <DialogContent {...floating.contentProps} className="max-w-[1600px] w-[calc(100%-2rem)] max-h-[95vh] p-0">
-        {/* Fix pentru warning Radix Dialog: asigurăm aria-describedby */}
-        <DialogDescription className="sr-only">
-          Editor ofertă: salvează versiuni și trimite oferta pe email către persoana de contact a locației.
-        </DialogDescription>
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 h-full">
-          <div className="lg:col-span-2 space-y-4 overflow-y-auto max-h-[calc(95vh-8rem)] p-6">
-            <ProductTableForm products={products} onProductsChange={setProducts} disabled={effectiveDisabled} requireCompleteRows fieldErrors={sendFieldErrors} />
-            {hasSendErrors && (
-              <div role="alert" className="rounded border border-red-200 bg-red-50 p-3 text-sm text-red-700">
-                <p className="font-medium">Completați toate câmpurile înainte de trimiterea ofertei:</p>
-                <ul className="list-disc pl-5">{Object.entries(sendFieldErrors).map(([field, message]) => <li key={field}>{message}</li>)}</ul>
+    <DocumentEditorWindow
+      kind="offer"
+      open={open}
+      onClose={() => {
+        setLastEmailDebug(null)
+        onOpenChange(false)
+      }}
+      onDiscard={draft.unsaved ? discardChanges : undefined}
+      busy={busy}
+      pickup={!currentWork ? undefined : isPickedUp ? "done" : waitsForPickup ? "required" : "waiting"}
+      note={waitsForPickup
+        ? "Editorul este disponibil după preluarea tichetului de către dispecer."
+        : frozen ? "Oferta trimisă este înghețată. Creați o versiune nouă pentru modificări." : undefined}
+      needsSave={needsSave}
+      save={frozen
+        ? { label: "Începe versiune nouă", onClick: startNewVersion, disabled: unread }
+        : { label: saving ? "Se salvează..." : "Salvează", onClick: handleSave, disabled: locked || products.length === 0 }}
+      // A sent offer can no longer change: its PDF is the one of the last saved version.
+      download={{
+        label: previewingPdf ? "Se generează..." : "Descarcă PDF",
+        onClick: () => void (canPreviewOfferPdf ? handleDownloadOfferPreview() : handleDownloadOfferVersion(versions.length - 1)),
+        disabled: unread || (!canPreviewOfferPdf && !savedOffer),
+      }}
+      send={{ onClick: handleSendOffer, disabled: unread || waitsForPickup || !canSendOffer || hasSendErrors || needsSave }}
+      history={{
+        versions,
+        downloadingIndex: downloadingVersionIndex,
+        onDownload: handleDownloadOfferVersion,
+        onRestore: handleRestore,
+        acceptedAt: acceptedSavedAt,
+        rejectedAt: rejectedSavedAt,
+        rejectionReason,
+      }}
+    >
+      <ProductTableForm products={products} onProductsChange={(rows) => draft.edit({ products: rows })} disabled={locked} requireCompleteRows fieldErrors={sendFieldErrors} />
+      {hasSendErrors && (
+        <div role="alert" className="rounded border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+          <p className="font-medium">Completați toate câmpurile înainte de trimiterea ofertei:</p>
+          <ul className="list-disc pl-5">{Object.entries(sendFieldErrors).map(([field, message]) => <li key={field}>{message}</li>)}</ul>
+        </div>
+      )}
+
+      <div className="space-y-3">
+        {termFields.map((term) => (
+          <div key={term.key}>
+            <label className="block text-xs text-muted-foreground mb-1">{term.label}</label>
+            <input
+              type="text"
+              value={term.value}
+              aria-label={term.label} aria-required="true" aria-invalid={!!sendFieldErrors[`conditions.${term.key}`]}
+              onChange={(e) => term.setValue(e.target.value)}
+              className="w-full border rounded px-2 py-1 text-sm"
+              disabled={locked}
+              placeholder={term.placeholder}
+            />
+            {!!term.options?.length && (
+              <div className="mt-1 flex flex-wrap gap-1">
+                {term.options.map((option) => (
+                  <button
+                    key={option.id}
+                    type="button"
+                    className="text-[11px] px-2 py-0.5 rounded border hover:bg-muted"
+                    onClick={() => term.setValue(option.name)}
+                    disabled={locked}
+                  >
+                    {option.name}
+                  </button>
+                ))}
               </div>
             )}
-            {hasUnsavedOfferChanges && <p className="text-sm text-amber-700">Salvați modificările înainte de trimiterea ofertei.</p>}
-
-            {/* Termeni ofertă (dinamici) */}
-            <div className="space-y-3">
-              <div className="space-y-3">
-                <div>
-                  <label className="block text-xs text-muted-foreground mb-1">Termen de plată</label>
-                  <input
-                    type="text"
-                    value={termsPayment}
-                    aria-label="Termen de plată" aria-required="true" aria-invalid={!!sendFieldErrors['conditions.payment']}
-                    onChange={(e) => setTermsPayment(e.target.value)}
-                    className="w-full border rounded px-2 py-1 text-sm"
-                    disabled={effectiveDisabled}
-                    placeholder="ex: 100% în avans"
-                  />
-                  {!!paymentTermOptions?.length && (
-                    <div className="mt-1 flex flex-wrap gap-1">
-                      {paymentTermOptions.map((opt) => (
-                        <button
-                          key={opt.id}
-                          type="button"
-                          className="text-[11px] px-2 py-0.5 rounded border hover:bg-muted"
-                          onClick={() => setTermsPayment(opt.name)}
-                          disabled={effectiveDisabled}
-                          title="Insert from setări"
-                        >
-                          {opt.name}
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </div>
-                <div>
-                  <label className="block text-xs text-muted-foreground mb-1">Termen de livrare</label>
-                  <input
-                    type="text"
-                    value={termsDelivery}
-                    aria-label="Termen de livrare" aria-required="true" aria-invalid={!!sendFieldErrors['conditions.delivery']}
-                    onChange={(e) => setTermsDelivery(e.target.value)}
-                    className="w-full border rounded px-2 py-1 text-sm"
-                    disabled={effectiveDisabled}
-                    placeholder="ex: 30 zile lucrătoare de la plată"
-                  />
-                  {!!deliveryTermOptions?.length && (
-                    <div className="mt-1 flex flex-wrap gap-1">
-                      {deliveryTermOptions.map((opt) => (
-                        <button
-                          key={opt.id}
-                          type="button"
-                          className="text-[11px] px-2 py-0.5 rounded border hover:bg-muted"
-                          onClick={() => setTermsDelivery(opt.name)}
-                          disabled={effectiveDisabled}
-                          title="Insert from setări"
-                        >
-                          {opt.name}
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </div>
-                <div>
-                  <label className="block text-xs text-muted-foreground mb-1">Termen de instalare</label>
-                  <input
-                    type="text"
-                    value={termsInstallation}
-                    aria-label="Termen de instalare" aria-required="true" aria-invalid={!!sendFieldErrors['conditions.installation']}
-                    onChange={(e) => setTermsInstallation(e.target.value)}
-                    className="w-full border rounded px-2 py-1 text-sm"
-                    disabled={effectiveDisabled}
-                    placeholder="ex: 1-2 zile lucrătoare de la livrare"
-                  />
-                  {!!installationTermOptions?.length && (
-                    <div className="mt-1 flex flex-wrap gap-1">
-                      {installationTermOptions.map((opt) => (
-                        <button
-                          key={opt.id}
-                          type="button"
-                          className="text-[11px] px-2 py-0.5 rounded border hover:bg-muted"
-                          onClick={() => setTermsInstallation(opt.name)}
-                          disabled={effectiveDisabled}
-                          title="Insert from setări"
-                        >
-                          {opt.name}
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs text-muted-foreground mb-1">TVA (%) — din Setări</label>
-                  <input
-                    type="text"
-                    inputMode="numeric"
-                    value={String(vatPercent)}
-                    readOnly
-                    className="w-full border rounded px-2 py-1 text-sm bg-muted text-muted-foreground cursor-not-allowed"
-                    title="Cota TVA se modifică în Setări → Sistem"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs text-muted-foreground mb-1">Discount (%)</label>
-                  <input
-                    type="text"
-                    inputMode="decimal"
-                    value={adjustmentInput}
-                    aria-label="Discount (%)" aria-required="true" aria-invalid={!!sendFieldErrors.adjustmentPercent}
-                    onChange={(e) => setAdjustmentInput(e.target.value)}
-                    onBlur={() => {
-                      const n = Number(adjustmentInput.replace(',', '.'))
-                      if (adjustmentInput.trim() && Number.isFinite(n)) {
-                        setAdjustmentPercent(n)
-                        setAdjustmentInput(String(n))
-                      }
-                    }}
-                    className="w-full border rounded px-2 py-1 text-sm"
-                    disabled={effectiveDisabled}
-                    placeholder="ex: 5"
-                  />
-                </div>
-              </div>
-              </div>
-            {/* Sumar total */}
-            <div className="space-y-3">
-              <div className="flex items-center justify-end">
-                <div className="text-right text-sm">
-                  <div>Subtotal: <strong>{total.toFixed(2)} lei</strong></div>
-                  <div>Discount: <strong>-{(Number(adjustmentPercent)||0).toFixed(0)}%</strong></div>
-                  <div>Total după discount: <strong>{discountedTotal.toFixed(2)} lei</strong></div>
-                </div>
-              </div>
-
-              {/* Destinatar informativ (read-only) */}
-              <div className="text-xs bg-blue-50 text-blue-800 border border-blue-200 rounded px-2 py-2">
-                {suggestedRecipient ? (
-                  <>
-                    <span className="font-medium">Oferta se va trimite la adresa de email: </span>
-                    <span>{suggestedRecipient}</span>
-                    {(presetLocationLabel || currentWork?.locatie || currentWork?.clientInfo?.locationName || currentWork?.clientInfo?.locationAddress) ? (
-                      <span>{` (Locație: ${presetLocationLabel || currentWork?.locatie || currentWork?.clientInfo?.locationName || ''}${currentWork?.clientInfo?.locationAddress && !presetLocationLabel ? ` — ${currentWork?.clientInfo?.locationAddress}` : ''})`}</span>
-                    ) : null}
-                  </>
-                ) : (!currentWork || clientData === null) ? (
-                  <span>Se identifică adresa de email a persoanei de contact din locația tichetului...</span>
-                ) : (
-                  <span>Nu există email valid pentru persoana de contact din locația tichetului. La trimitere se caută și fallback-uri (tichet/client).</span>
-                )}
-              </div>
-              {lastEmailDebug && (
-                <div className="text-xs bg-slate-50 text-slate-800 border border-slate-200 rounded px-2 py-2">
-                  <div className="font-medium mb-1">Detalii trimitere (pentru screenshot)</div>
-                  <div>Status: <span className="font-mono">{String(lastEmailDebug.status)}</span></div>
-                  {lastEmailDebug.recipient ? <div>Către: <span className="font-mono">{String(lastEmailDebug.recipient)}</span></div> : null}
-                  {lastEmailDebug.candidateRaw ? <div>Candidate raw: <span className="font-mono">{String(lastEmailDebug.candidateRaw)}</span></div> : null}
-                  {lastEmailDebug.api?.messageId ? <div>MessageID: <span className="font-mono">{String(lastEmailDebug.api.messageId)}</span></div> : null}
-                  {lastEmailDebug.api?.emailEventId ? <div>EventID: <span className="font-mono">{String(lastEmailDebug.api.emailEventId)}</span></div> : null}
-                  {lastEmailDebug.apiError ? (
-                    <div className="mt-1">
-                      API error: <span className="font-mono">{JSON.stringify(lastEmailDebug.apiError)}</span>
-                    </div>
-                  ) : null}
-                </div>
-              )}
-            </div>
-            </div>
-
-            <EmailAttachmentsField context={{ kind: "ticket", id: lucrareId }} value={emailAttachments} onChange={setEmailAttachments} onBusyChange={setAttachmentsBusy} disabled={effectiveDisabled || saving || attachmentsBusy} />
-            <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-end">
-              <div className="mr-auto space-y-1">
-                {((!isPickedUp && !canPrepareBeforePickup) || statusOferta === "OFERTAT") && (
-                  <span className="text-xs text-muted-foreground block">
-                    {!isPickedUp && !canPrepareBeforePickup
-                      ? "Editorul este disponibil după preluarea tichetului de către dispecer."
-                      : "Oferta trimisă este înghețată. Creați o versiune nouă pentru modificări."}
-                  </span>
-                )}
-                {canPreviewOfferPdf && (
-                  <span className="text-xs text-muted-foreground block">
-                    PDF-ul descărcat este generat cu aceleași date ca atașamentul din email.
-                  </span>
-                )}
-              </div>
-              <div className="flex flex-wrap items-center justify-end gap-2">
-              {statusOferta === "OFERTAT" && !editingNewVersion ? (
-                <Button onClick={startNewVersion} disabled={attachmentsBusy || saving || previewingPdf}>Începe versiune nouă</Button>
-              ) : (
-                <Button onClick={handleSave} disabled={attachmentsBusy || saving || previewingPdf || products.length === 0 || (!isPickedUp && !canPrepareBeforePickup && !editingNewVersion)}>{saving ? "Se salvează..." : "Salvează"}</Button>
-              )}
-              {canPreviewOfferPdf && (
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={handleDownloadOfferPreview}
-                  disabled={attachmentsBusy || saving || previewingPdf}
-                >
-                  <Download className="mr-2 h-4 w-4" />
-                  {previewingPdf ? "Se generează..." : "Descarcă previzualizare PDF"}
-                </Button>
-              )}
-              <Button onClick={handleSendOffer} disabled={attachmentsBusy || saving || previewingPdf || !canSendOffer || hasSendErrors || hasUnsavedOfferChanges}>Trimite ofertă</Button>
-              <Button variant="outline" onClick={() => onOpenChange(false)} disabled={attachmentsBusy || saving || previewingPdf} className="ml-2">Închide</Button>
-              </div>
-            </div>
           </div>
-          <div className="space-y-3 p-6 overflow-y-auto max-h-[calc(95vh-8rem)]">
-          <div className="text-sm font-medium">Istoric versiuni ofertă</div>
-            <div className="rounded border divide-y bg-white">
-              {versions?.length ? versions.map((v, i) => (
-                <div key={i} className={`p-2 text-sm ${
-                  acceptedSavedAt && String(v.savedAt) === String(acceptedSavedAt)
-                    ? 'ring-2 ring-green-500 rounded-md bg-green-50'
-                    : rejectedSavedAt && String(v.savedAt) === String(rejectedSavedAt)
-                      ? 'ring-2 ring-red-500 rounded-md bg-red-50'
-                      : ''
-                }`}>
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="min-w-0">
-                      <div className="font-medium truncate">
-                        <span>{new Date(v.savedAt).toLocaleString("ro-RO")}</span>
-                      </div>
-                      {acceptedSavedAt && String(v.savedAt) === String(acceptedSavedAt) && (
-                        <div className="mt-1">
-                          <Badge variant="secondary" className="bg-green-200 text-green-800 inline-flex items-center gap-1">
-                            <CheckCircle className="w-3.5 h-3.5" />
-                            Ofertă acceptată
-                          </Badge>
-                        </div>
-                      )}
-                      {rejectedSavedAt && String(v.savedAt) === String(rejectedSavedAt) && (
-                        <div className="mt-1">
-                          <Badge variant="secondary" className="bg-red-200 text-red-800 inline-flex items-center gap-1">
-                            <XCircle className="w-3.5 h-3.5" />
-                            Ofertă refuzată
-                          </Badge>
-                        </div>
-                      )}
-                      {rejectedSavedAt && String(v.savedAt) === String(rejectedSavedAt) && rejectionReason && (
-                        <div className="mt-1 text-[11px] leading-4 text-red-800 bg-red-100/60 rounded px-1.5 py-0.5 max-w-full truncate" title={rejectionReason}>
-                          {rejectionReason}
-                        </div>
-                      )}
-                      <div className="text-xs text-muted-foreground truncate">{v.savedBy || "-"} • Total: {v.total?.toFixed?.(2) ?? v.total} lei</div>
-                    </div>
-                    <div className="flex-shrink-0 flex flex-wrap justify-end gap-2">
-                    <Button size="sm" variant="outline" onClick={() => setViewIndex(i)}>Vizualizează</Button>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={() => void handleDownloadOfferVersion(i)}
-                      disabled={attachmentsBusy || saving || previewingPdf || downloadingVersionIndex !== null}
-                    >
-                      <Download className="mr-2 h-4 w-4" />
-                      {downloadingVersionIndex === i ? "Se descarcă..." : "Descarcă"}
-                    </Button>
-                    <Button size="sm" onClick={() => handleRestore(i)} disabled={saving || downloadingVersionIndex !== null}>Restaurează</Button>
-                    </div>
-                  </div>
-                  {viewIndex === i && (
-                    <div className="mt-2 bg-gray-50 rounded p-2">
-                      {v.products?.length ? (
-                        <ul className="list-disc list-inside space-y-1 text-xs">
-                          {v.products.map((p, idx) => (
-                            <li key={idx} className="truncate">{p.name} – {p.quantity} x {p.price} = {p.total} lei</li>
-                          ))}
-                        </ul>
-                      ) : (
-                        <div className="text-xs text-muted-foreground">Fără produse</div>
-                      )}
-                      {rejectedSavedAt && String(v.savedAt) === String(rejectedSavedAt) && rejectionReason && (
-                        <div className="mt-2 text-xs">
-                          <span className="font-medium text-red-800">Motiv refuz:</span>{' '}
-                          <span className="text-red-900">{rejectionReason}</span>
-                        </div>
-                      )}
-                    </div>
-                  )}
-                </div>
-              )) : (
-                <div className="p-2 text-sm text-muted-foreground">Nu există versiuni salvate.</div>
-              )}
-            </div>
-          </div>
-        </div>
-      </DialogContent>
-    </Dialog>
+        ))}
+      </div>
+
+      <DocumentTotals
+        vatPercent={vatPercent}
+        discountInput={adjustmentInput}
+        onDiscountChange={(value) => draft.edit({ adjustmentInput: value })}
+        onDiscountBlur={() => {
+          const n = Number(adjustmentInput.replace(',', '.'))
+          if (adjustmentInput.trim() && Number.isFinite(n)) draft.edit({ adjustmentInput: String(n) })
+        }}
+        discountInvalid={!!sendFieldErrors.adjustmentPercent}
+        disabled={locked}
+        subtotal={total}
+      />
+      <DocumentRecipient
+        kind="offer"
+        loading={loading}
+        email={suggestedRecipient}
+        locationLabel={presetLocationLabel}
+        work={currentWork}
+        sent={lastEmailDebug}
+      />
+      <EmailAttachmentsField context={{ kind: "ticket", id: lucrareId }} value={emailAttachments} onChange={(files) => draft.edit({ emailAttachments: files })} onBusyChange={setAttachmentsBusy} disabled={locked || attachmentsBusy} />
+    </DocumentEditorWindow>
   )
 }
