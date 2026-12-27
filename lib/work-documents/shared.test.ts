@@ -1,6 +1,6 @@
 import test from "node:test"
 import assert from "node:assert/strict"
-import { discountPercent, editorProducts, resolveRecipientEmailForLocation as resolve } from "./shared"
+import { discountPercent, editorProducts, resolveRecipientEmailForLocation as resolve, sameContent } from "./shared"
 
 const work = {
   locationId: "loc-1", persoanaContact: "Marf Admin", locatie: "Avangarde Home",
@@ -74,4 +74,17 @@ test("saved rows without an id or a total get what the offer and deviz editors n
     { ...row, id: "b", total: 900 },
   ])
   assert.deepEqual(editorProducts(undefined), [])
+})
+
+test("a saved content is the same whatever the order of its keys, but not whatever the order of its rows", () => {
+  const typed = { products: [{ id: "1", name: "Panou", um: "buc", quantity: 2, price: 100, total: 200 }, { id: "2", name: "Rolă" }], vatPercent: 19, terms: "Plata\nTermen: 30 zile" }
+  const read = { terms: "Plata\nTermen: 30 zile", vatPercent: 19, products: [{ um: "buc", total: 200, quantity: 2, price: 100, name: "Panou", id: "1" }, { name: "Rolă", id: "2" }] }
+  assert.equal(sameContent(typed, read), true)
+  assert.equal(sameContent(typed, { ...read, products: [...read.products].reverse() }), false)
+  for (const change of [{ price: 101 }, { price: "100" }, { name: "Panou nou" }, { note: "" }])
+    assert.equal(sameContent(typed, { ...read, products: [{ ...read.products[0], ...change }, read.products[1]] }), false)
+  // What is not set is not saved: the database never gives it back.
+  assert.equal(sameContent({ ...typed, notes: undefined }, read), true)
+  assert.equal(sameContent([], []), true)
+  assert.equal(sameContent([], {}), false)
 })

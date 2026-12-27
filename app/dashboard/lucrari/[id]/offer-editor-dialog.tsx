@@ -17,6 +17,7 @@ import {
   editorProducts,
   resolveLocationForWork,
   resolveRecipientEmailForLocation,
+  sameContent,
   triggerBlobDownload,
 } from "@/lib/work-documents/shared"
 import {
@@ -67,6 +68,9 @@ interface OfferContent {
   adjustmentInput: string
   emailAttachments: OfferEmailAttachment[]
 }
+
+/** The terms are read back without the spaces typed around them. */
+const sameTerms = (a: unknown, b: unknown) => sameContent(parseCrmOfferConditions(a), parseCrmOfferConditions(b))
 
 export function OfferEditorDialog({ lucrareId, open, onOpenChange, initialProducts = [], presetLocationLabel }: OfferEditorDialogProps) {
   const { userData } = useAuth()
@@ -133,7 +137,8 @@ export function OfferEditorDialog({ lucrareId, open, onOpenChange, initialProduc
         getDefaultOfferVatPercent(),
       ])
       if (!active) return
-      const savedVersions: OfferVersion[] = current?.offerVersions || []
+      const savedVersions: OfferVersion[] = (current?.offerVersions || [])
+        .map((version: OfferVersion) => ({ ...version, products: editorProducts(version.products) }))
       const last = savedVersions[savedVersions.length - 1]
       const terms = parseCrmOfferConditions(current?.conditiiOferta)
       const found = draft.read({
@@ -216,13 +221,13 @@ export function OfferEditorDialog({ lucrareId, open, onOpenChange, initialProduc
       const last = versions[versions.length - 1]
       const versionTotal = total * (1 - adjustmentPercent / 100)
       const conditiiOferta = buildPricingConditions(termsPayment, termsDelivery, termsInstallation)
-      const changed = JSON.stringify(emailAttachments) !== JSON.stringify(last?.emailAttachments || []) || JSON.stringify(products) !== JSON.stringify(last?.products) || (last?.total ?? 0) !== versionTotal
-        || JSON.stringify(conditiiOferta) !== JSON.stringify(last?.conditions || currentWork?.conditiiOferta || [])
+      const changed = hasUnsavedOfferChanges || (last?.total ?? 0) !== versionTotal
         || last?.vatPercent !== vatPercent || last?.adjustmentPercent !== adjustmentPercent
         || (last?.adjustmentInput !== undefined && last.adjustmentInput !== adjustmentInput)
       if (!changed && !editingNewVersion && !draft.unsaved) {
         // Nu activăm trimiterea fără o salvare explicită a modificărilor
         setCanSendOffer((versions?.length || 0) > 0 && !editingNewVersion)
+        toast({ title: "Oferta este deja salvată", description: "Nu există modificări de salvat." })
         return
       }
       // Keep the commercial settings with each new version so its PDF remains reproducible.
@@ -304,9 +309,9 @@ export function OfferEditorDialog({ lucrareId, open, onOpenChange, initialProduc
   })
   const hasSendErrors = Object.keys(sendFieldErrors).length > 0
   const savedOffer = versions[versions.length - 1]
-  const hasUnsavedOfferChanges = JSON.stringify(emailAttachments) !== JSON.stringify(versions[versions.length - 1]?.emailAttachments || []) || !!savedOffer && (
-    JSON.stringify(products) !== JSON.stringify(savedOffer.products)
-    || JSON.stringify(buildPricingConditions(termsPayment, termsDelivery, termsInstallation)) !== JSON.stringify(savedOffer.conditions || currentWork?.conditiiOferta || [])
+  const hasUnsavedOfferChanges = !sameContent(emailAttachments, savedOffer?.emailAttachments || []) || !!savedOffer && (
+    !sameContent(products, savedOffer.products)
+    || !sameTerms(buildPricingConditions(termsPayment, termsDelivery, termsInstallation), savedOffer.conditions || currentWork?.conditiiOferta)
     || vatPercent !== (savedOffer.vatPercent ?? vatPercent)
     || Number(adjustmentInput.replace(',', '.')) !== (savedOffer.adjustmentPercent ?? currentWork?.offerAdjustmentPercent ?? 0)
   )

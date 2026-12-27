@@ -73,6 +73,29 @@ test("reintervention uses the original lucrare and keeps the canonical form fiel
   assert.equal(opened, true)
 })
 
+test("a re-intervention that was given up or is being saved leaves the address, which would open its window again", () => {
+  const addressesAfter = (query: string) => {
+    const addresses: string[] = []
+    const searchParams = new URLSearchParams(query)
+    const setter = () => {}
+    execute(`${declaration(list, "forgetReintervention")}\n${declaration(list, "closeAddDialogAndReset")}\ncloseAddDialogAndReset;`, {
+      URLSearchParams, searchParams, reinterventionId: searchParams.get("reintervention"),
+      window: { history: { replaceState: (_state: unknown, _title: string, url: string) => addresses.push(url) } },
+      setIsAddDialogOpen: setter, setIsReassignment: setter, setOriginalWorkOrderId: setter, setActiveWorkCount: setter,
+      setActiveWorkEquipmentName: setter, setActiveWorkItems: setter, setFormData: setter, setFieldErrors: setter,
+    })()
+    return addresses
+  }
+  assert.deepEqual(addressesAfter("reintervention=t1&textReinterventie=U%C8%99a+cade"), ["/dashboard/lucrari"])
+  assert.deepEqual(addressesAfter("reintervention=t1&from=dashboard"), ["/dashboard/lucrari?from=dashboard"])
+  // An ordinary new ticket leaves the address of the list as it is.
+  assert.deepEqual(addressesAfter("from=dashboard"), [])
+  // The saving itself does it too, before the ticket is written: the page can be left meanwhile.
+  const save = find(list, n => ts.isVariableDeclaration(n) && n.name.getText(list) === "handleSubmit").getText(list)
+  const forgotten = save.indexOf("forgetReintervention()")
+  assert.ok(forgotten > save.indexOf("validateForm()") && forgotten < save.indexOf("addLucrare("))
+})
+
 test("detail helpers read the supplied lucrare for duration and reintervention", () => {
   const duration = execute(`${declaration(details, "calculateInterventionDuration")}\ncalculateInterventionDuration;`)
   assert.equal(duration({ durataInterventie: "0h 20m" }), "0h 20m")

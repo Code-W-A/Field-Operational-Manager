@@ -22,8 +22,16 @@ const mocks = {
   '@/lib/firebase/config': `export const db = null; export const auth = { currentUser: null }; export const storage = null;`,
   '@/lib/firebase/firestore': `
     const wait = () => new Promise(resolve => setTimeout(resolve, window.fixture.delay));
+    // The database gives back the keys of a map in no fixed order: here, another one for every map.
+    let turns = 0;
+    const turned = value => {
+      if (Array.isArray(value)) return value.map(turned);
+      if (!value || typeof value !== 'object') return value;
+      const keys = Object.keys(value), first = ++turns % (keys.length || 1);
+      return Object.fromEntries([...keys.slice(first), ...keys.slice(0, first)].map(key => [key, turned(value[key])]));
+    };
     const read = async kind => {
-      const found = structuredClone(window.fixture[kind]);
+      const found = turned(window.fixture[kind]);
       await wait();
       if (window.fixture.offline) throw new Error('offline');
       window.fixture.reads.push(kind);
@@ -372,6 +380,91 @@ const scenarios = {
       }
       await done(page)
     }
+  },
+
+  'salvat și redeschis: nimic nesalvat, trimiterea pornită, iar a doua salvare a ofertei nu adaugă o versiune': async () => {
+    const file = { id: 'fisier-de-proba', filename: 'Fișă tehnică.pdf', size: 1000, contentType: 'application/pdf' }
+    for (const kind of KINDS) {
+      const page = await ticket({ work: { emailAttachments: [file] } })
+      let window_ = await open(page, kind)
+      const names = window_.getByPlaceholder(NAME)
+      const state = () => page.evaluate(kind => ({ versions: window.fixture.work[kind === 'offer' ? 'offerVersions' : 'devizVersions'].length, writes: window.fixture.writes.length, toasts: window.fixture.toasts }), kind)
+      const calm = async when => {
+        await expect(names.last(), `${kind}, ${when}`).toHaveValue('Cabluri noi')
+        await expect(window_.getByText(UNSAVED[kind]), `${kind}, ${when}`).toHaveCount(0)
+        await expect(button(window_, 'Renunță la modificări'), `${kind}, ${when}`).toHaveCount(0)
+        await expect(button(window_, SEND[kind]), `${kind}, ${when}`).toBeEnabled()
+        expect(await kept(page, kind), `${kind}, ${when}`).toBe(null)
+      }
+      await names.last().fill('Cabluri noi')
+      // A space typed at the end of a term is saved with it, but is not read back.
+      if (kind === 'offer') await window_.getByLabel('Termen de livrare').fill('10 zile ')
+      await button(window_, 'Salvează').click()
+      await calm('după salvare')
+      const saved = await state()
+      expect(saved.versions).toBe(3)
+      for (const [how, away] of Object.entries(AWAY)) {
+        await away(page, window_)
+        window_ = await open(page, kind)
+        await calm(how)
+        if (kind === 'offer') {
+          await button(window_, 'Salvează').click()
+          await expect.poll(async () => (await state()).toasts.at(-1), how).toBe('Oferta este deja salvată')
+          await calm(`${how}, salvat din nou`)
+          // While a message is on the screen, Esc closes the message, not the window.
+          await page.locator('[toast-close]').click()
+          await expect(page.getByText('Oferta este deja salvată', { exact: true })).toHaveCount(0)
+        }
+        expect(await state(), `${kind}, ${how}`).toMatchObject({ versions: 3, writes: saved.writes })
+      }
+      // A change made and taken back leaves nothing to save; one that stays adds a single version.
+      await names.last().fill('Altceva')
+      await expect(window_.getByText(UNSAVED[kind])).toBeVisible()
+      await names.last().fill('Cabluri noi')
+      await calm('schimbat și pus la loc')
+      await names.last().fill('Cabluri groase')
+      await expect(button(window_, SEND[kind])).toBeDisabled()
+      await button(window_, 'Salvează').click()
+      await expect(button(window_, SEND[kind])).toBeEnabled()
+      expect(await state()).toMatchObject({ versions: 4, writes: saved.writes + 1 })
+      await done(page)
+    }
+  },
+
+  'rândurile și versiunile vechi, fără id și total, se deschid fără nimic de salvat': async () => {
+    const products = [{ name: 'Deplasare', um: 'buc', quantity: 1, price: 356 }, { name: 'Manopera', um: 'ore', quantity: 4, price: 240 }]
+    const versions = [{ savedAt: '2026-01-10T08:00:00.000Z', savedBy: 'Dispecer Test', total: 1316, products }]
+    for (const kind of KINDS) {
+      const page = await ticket({ work: { products, offerVersions: versions, devizProducts: products, devizVersions: versions } })
+      const window_ = await open(page, kind)
+      await expect(window_.getByText('Subtotal:')).toHaveText('Subtotal: 1316.00 lei')
+      await expect(window_.getByText(UNSAVED[kind]), kind).toHaveCount(0)
+      await expect(button(window_, SEND[kind]), kind).toBeEnabled()
+      await AWAY.X(page, window_)
+      expect(await fixture(page, () => [window.fixture.toasts, window.fixture.writes]), kind).toEqual([[], []])
+      // Until the ticket is read, the rows of the page behind are shown, still without ids.
+      page.problems = page.problems.filter(problem => !problem.startsWith('Each child in a list should have a unique "key"'))
+      await done(page)
+    }
+  },
+
+  'oferta trimisă și redeschisă: se poate retrimite, iar «Începe versiune nouă» fără nicio schimbare o lasă înghețată': async () => {
+    const page = await ticket({ work: { statusOferta: 'OFERTAT' } })
+    for (const [how, away] of Object.entries(AWAY)) {
+      let window_ = await open(page, 'offer')
+      await expect(window_.getByText('Oferta trimisă este înghețată. Creați o versiune nouă pentru modificări.'), how).toBeVisible()
+      await expect(window_.getByText(UNSAVED.offer), how).toHaveCount(0)
+      // The archive rules may ask for the same offer to be sent again („Retrimite oferta”).
+      await expect(button(window_, SEND.offer), how).toBeEnabled()
+      // Esc is pressed in a field that a frozen offer keeps closed.
+      await button(window_, 'Începe versiune nouă').click()
+      await expect(window_.getByLabel('Denumire 1')).toBeEnabled()
+      await expect(button(window_, SEND.offer), how).toBeDisabled()
+      await away(page, window_)
+      expect(await kept(page, 'offer'), how).toBe(null)
+    }
+    expect(await fixture(page, () => [window.fixture.toasts, window.fixture.writes])).toEqual([[], []])
+    await done(page)
   },
 
   'comentariul scris în pagină rămâne pe ecran când tichetul se recitește, la închiderea ferestrei': async () => {

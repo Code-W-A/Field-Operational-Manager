@@ -1349,7 +1349,18 @@ export default function Lucrari() {
     setFormData(prev => ({ ...prev, [field]: value }))
   }, [])
 
+  // The address opens the window of a re-intervention by itself. Once its ticket is being saved or was
+  // given up, «Înapoi» and a reload must find only the list; `from` still says where to go after saving.
+  const forgetReintervention = useCallback(() => {
+    if (!reinterventionId) return
+    const next = new URLSearchParams(searchParams.toString())
+    next.delete("reintervention")
+    next.delete("textReinterventie")
+    window.history.replaceState(null, "", `/dashboard/lucrari${next.size ? `?${next}` : ""}`)
+  }, [reinterventionId, searchParams])
+
   const closeAddDialogAndReset = useCallback(() => {
+    forgetReintervention()
     setIsAddDialogOpen(false)
     setIsReassignment(false)
     setOriginalWorkOrderId(null)
@@ -1381,7 +1392,7 @@ export default function Lucrari() {
       equipmentIds: [],
     })
     setFieldErrors([])
-  }, [])
+  }, [forgetReintervention])
 
   const resetForm = () => {
     setDataEmiterii(new Date())
@@ -1603,6 +1614,9 @@ export default function Lucrari() {
         return
       }
 
+      // Now, not at the end: the page can be left while the ticket is still being saved.
+      forgetReintervention()
+
       // Setăm automat statusul lucrării în funcție de prezența tehnicienilor
       const statusLucrare = (formData.tehnicieni && formData.tehnicieni.length > 0) ? "Atribuită" : "Listată"
 
@@ -1800,7 +1814,7 @@ export default function Lucrari() {
         })
       }
 
-      if (reinterventionId && searchParams.get("from") === "dashboard") router.push(ticketExitHref("dashboard"))
+      if (isReassignment && searchParams.get("from") === "dashboard") router.push(ticketExitHref("dashboard"))
 
       // Închidem dialogul și resetăm formularul
       setIsAddDialogOpen(false)

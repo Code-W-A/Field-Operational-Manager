@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react"
 import { toast } from "@/hooks/use-toast"
+import { sameContent } from "@/lib/work-documents/shared"
 
 type Kept<T> = { versions: number; content: T }
 
@@ -30,7 +31,7 @@ function keep(key: string, value: Kept<object> | null) {
 export function useDocumentDraft<T extends object>(kind: "offer" | "deviz", ticketId: string, empty: T) {
   const [saved, setSaved] = useState<(Kept<T> & { key: string }) | null>(null)
   const [typed, setTyped] = useState<T | null>(null)
-  const unsaved = !!saved && !!typed && JSON.stringify(typed) !== JSON.stringify(saved.content)
+  const unsaved = !!saved && !!typed && !sameContent(typed, saved.content)
 
   useEffect(() => {
     if (saved && typed) keep(saved.key, unsaved ? { versions: saved.versions, content: typed } : null)

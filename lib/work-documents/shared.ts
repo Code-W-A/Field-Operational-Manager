@@ -75,6 +75,15 @@ export function editorProducts(products: unknown): ReportProduct[] {
   }))
 }
 
+/** Equal, whatever the order of their keys: the database gives back the keys of a row in another order each time. */
+export function sameContent(a: unknown, b: unknown): boolean {
+  const text = (content: unknown) => JSON.stringify(content, (_key, value) =>
+    value && typeof value === "object" && !Array.isArray(value)
+      ? Object.fromEntries(Object.entries(value).sort(([x], [y]) => (x < y ? -1 : 1)))
+      : value)
+  return text(a) === text(b)
+}
+
 export function triggerBlobDownload(blob: Blob, fileName: string): void {
   const url = URL.createObjectURL(blob)
   const a = document.createElement("a")
