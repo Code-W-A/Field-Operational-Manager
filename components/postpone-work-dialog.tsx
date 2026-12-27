@@ -5,7 +5,8 @@ import React, { useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Textarea } from "@/components/ui/textarea"
 import { Label } from "@/components/ui/label"
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog"
+import { DialogFooter } from "@/components/ui/dialog"
+import { FloatingWindow } from "@/components/ui/floating-window"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Clock, AlertTriangle } from "lucide-react"
 import { updateLucrare, getLucrareById } from "@/lib/firebase/firestore"
@@ -17,12 +18,12 @@ import { serverTimestamp } from "firebase/firestore"
 
 interface PostponeWorkDialogProps {
   lucrareId: string
+  open: boolean
+  onOpenChange: (open: boolean) => void
   onSuccess?: () => void
-  className?: string
 }
 
-export function PostponeWorkDialog({ lucrareId, onSuccess, className }: PostponeWorkDialogProps) {
-  const [isOpen, setIsOpen] = useState(false)
+export function PostponeWorkDialog({ lucrareId, open: isOpen, onOpenChange: setIsOpen, onSuccess }: PostponeWorkDialogProps) {
   const [motiv, setMotiv] = useState("")
   const [isSubmitting, setIsSubmitting] = useState(false)
   const { userData } = useAuth()
@@ -125,92 +126,82 @@ export function PostponeWorkDialog({ lucrareId, onSuccess, className }: Postpone
   }
 
   return (
-    <Dialog open={isOpen} onOpenChange={(open) => {
-      setIsOpen(open)
-      if (!open) {
-        // resetăm formularul când utilizatorul închide dialogul fără a salva
-        setMotiv("")
-      }
-    }}>
-      <DialogTrigger asChild>
-        <Button 
-          variant="outline" 
-          className={className}
-          size="sm"
-        >
-          <Clock className="h-4 w-4 mr-2" />
+    <FloatingWindow
+      open={isOpen}
+      onOpenChange={(open) => {
+        setIsOpen(open)
+        if (!open) {
+          // resetăm formularul când utilizatorul închide dialogul fără a salva
+          setMotiv("")
+        }
+      }}
+      title={
+        <>
+          <Clock className="h-5 w-5 text-orange-600" />
           Amână intervenția
-        </Button>
-      </DialogTrigger>
-      
-      <DialogContent className="sm:max-w-md">
-        <DialogHeader>
-          <DialogTitle className="flex items-center gap-2">
-            <Clock className="h-5 w-5 text-orange-600" />
-            Amână intervenția
-          </DialogTitle>
-          <DialogDescription>
-            Intervenția va fi amânată; tichetul va dispărea din lista ta de tichete.
-          </DialogDescription>
-        </DialogHeader>
+        </>
+      }
+      description="Intervenția va fi amânată; tichetul va dispărea din lista ta de tichete."
+      className="sm:max-w-md"
+      unsaved={Boolean(motiv.trim())}
+      saving={isSubmitting}
+    >
+      <div className="space-y-4">
+        <Alert>
+          <AlertTriangle className="h-4 w-4" />
+          <AlertDescription>
+            <strong>Atenție:</strong> După amânare, nu vei mai avea acces la acest tichet. 
+            Tichetul va trebui reatribuită de către dispecer.
+          </AlertDescription>
+        </Alert>
 
-        <div className="space-y-4">
-          <Alert>
-            <AlertTriangle className="h-4 w-4" />
-            <AlertDescription>
-              <strong>Atenție:</strong> După amânare, nu vei mai avea acces la acest tichet. 
-              Tichetul va trebui reatribuită de către dispecer.
-            </AlertDescription>
-          </Alert>
-
-          <div className="space-y-2">
-            <Label htmlFor="motiv-amanare">
-              Motivul amânării <span className="text-red-500">*</span>
-            </Label>
-            <Textarea
-              id="motiv-amanare"
-              placeholder="Descrie motivul pentru care amâni acest tichet"
-              value={motiv}
-              onChange={(e) => setMotiv(e.target.value)}
-              className="min-h-[100px] resize-none"
-              maxLength={500}
-              disabled={isSubmitting}
-            />
-            <div className="flex justify-between text-xs text-gray-500">
-              <span>Minim 10 caractere</span>
-              <span>{motiv.length}/500</span>
-            </div>
+        <div className="space-y-2">
+          <Label htmlFor="motiv-amanare">
+            Motivul amânării <span className="text-red-500">*</span>
+          </Label>
+          <Textarea
+            id="motiv-amanare"
+            placeholder="Descrie motivul pentru care amâni acest tichet"
+            value={motiv}
+            onChange={(e) => setMotiv(e.target.value)}
+            className="min-h-[100px] resize-none"
+            maxLength={500}
+            disabled={isSubmitting}
+          />
+          <div className="flex justify-between text-xs text-gray-500">
+            <span>Minim 10 caractere</span>
+            <span>{motiv.length}/500</span>
           </div>
         </div>
+      </div>
 
-        <DialogFooter className="flex flex-col-reverse sm:flex-row gap-2">
-          <Button
-            variant="outline"
-            onClick={handleCancel}
-            disabled={isSubmitting}
-            className="w-full sm:w-auto"
-          >
-            Anulează
-          </Button>
-          <Button
-            onClick={handlePostpone}
-            disabled={isSubmitting || !motiv.trim() || motiv.trim().length < 10}
-            className="w-full sm:w-auto bg-orange-600 hover:bg-orange-700"
-          >
-            {isSubmitting ? (
-              <>
-                <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-white mr-2"></div>
-                Se amână...
-              </>
-            ) : (
-              <>
-                <Clock className="h-4 w-4 mr-2" />
-                Confirmă amânarea
-              </>
-            )}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+      <DialogFooter className="flex flex-col-reverse sm:flex-row gap-2">
+        <Button
+          variant="outline"
+          onClick={handleCancel}
+          disabled={isSubmitting}
+          className="w-full sm:w-auto"
+        >
+          Anulează
+        </Button>
+        <Button
+          onClick={handlePostpone}
+          disabled={isSubmitting || !motiv.trim() || motiv.trim().length < 10}
+          className="w-full sm:w-auto bg-orange-600 hover:bg-orange-700"
+        >
+          {isSubmitting ? (
+            <>
+              <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-white mr-2"></div>
+              Se amână...
+            </>
+          ) : (
+            <>
+              <Clock className="h-4 w-4 mr-2" />
+              Confirmă amânarea
+            </>
+          )}
+        </Button>
+      </DialogFooter>
+    </FloatingWindow>
   )
 } 

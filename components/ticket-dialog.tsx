@@ -19,6 +19,7 @@ import {
 import { UnsavedChangesDialog } from "@/components/unsaved-changes-dialog";
 import { Loader2, Plus } from "lucide-react";
 import { useFloatingDialog } from "@/components/ui/floating-dialog";
+import { mayLeaveWindows } from "@/components/ui/unsaved-windows";
 
 type LucrareFormProps = React.ComponentProps<typeof LucrareForm>;
 
@@ -90,7 +91,8 @@ export const TicketDialog: React.FC<TicketDialogProps> = ({
   const submitLock = React.useRef(false);
   const busy = isSubmitting || submitPending;
   const save = async () => {
-    if (busy || submitLock.current) return;
+    // The client and contract windows opened from here close with the ticket's.
+    if (busy || submitLock.current || !mayLeaveWindows()) return;
     submitLock.current = true;
     setSubmitPending(true);
     try {
@@ -104,7 +106,7 @@ export const TicketDialog: React.FC<TicketDialogProps> = ({
   const [confirmClose, setConfirmClose] = React.useState(false);
   const floating = useFloatingDialog(open);
   const close = () => {
-    if (busy) return;
+    if (busy || !mayLeaveWindows()) return;
     if (internalFormRef.current?.hasUnsavedChanges()) setConfirmClose(true);
     else onClose();
   };

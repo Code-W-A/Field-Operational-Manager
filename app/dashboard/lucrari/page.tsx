@@ -34,6 +34,7 @@ import { orderBy, where, collection, getDocs, serverTimestamp, query } from "fir
 import { useAuth } from "@/contexts/AuthContext"
 import { LucrareForm, type ActiveWorkSummary, type LucrareFormRef } from "@/components/lucrare-form"
 import { TicketDialog } from "@/components/ticket-dialog"
+import { mayLeaveWindows } from "@/components/ui/unsaved-windows"
 import { AddLucrareDialog } from "@/components/add-lucrare-dialog"
 import { ArchiveButton } from "@/components/archive-button"
 import { DataTable } from "@/components/data-table/data-table"
@@ -2057,6 +2058,7 @@ export default function Lucrari() {
       return
     }
 
+    if (!mayLeaveWindows()) return
     router.push(`/dashboard/lucrari/${lucrare.id}`)
   }
 
@@ -2086,6 +2088,7 @@ export default function Lucrari() {
 
       // Dacă raportul nu este generat, mergem la pagina de raport pentru completare
       if (!lucrare.raportGenerat) {
+        if (!mayLeaveWindows()) return
         router.push(`/raport/${lucrare.id}`)
         return
       }
@@ -2831,6 +2834,7 @@ export default function Lucrari() {
                     className="h-8 w-8 text-orange-600 border-orange-200 hover:bg-orange-50"
                     onClick={(e) => {
                       e.stopPropagation()
+                      if (!mayLeaveWindows()) return
                       setSelectedLucrareForReintervention(row.original)
                       setIsReinterventionReasonDialogOpen(true)
                     }}

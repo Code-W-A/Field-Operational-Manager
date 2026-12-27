@@ -1,7 +1,8 @@
 "use client"
 
-import { useRef, useState } from "react"
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { useState } from "react"
+import { DialogFooter } from "@/components/ui/dialog"
+import { FloatingWindow } from "@/components/ui/floating-window"
 import {
   AlertDialog,
   AlertDialogAction,
@@ -48,7 +49,6 @@ export function NoInvoiceReasonDialog({
   const [customReason, setCustomReason] = useState<string>("")
   const [error, setError] = useState<string>("")
   const [showCloseConfirm, setShowCloseConfirm] = useState(false)
-  const isClosingRef = useRef(false)
   const hasUnsavedChanges = Boolean(selectedReason) || customReason.trim().length > 0
 
   const handleConfirm = () => {
@@ -103,7 +103,6 @@ export function NoInvoiceReasonDialog({
 
   const requestClose = () => {
     if (!hasUnsavedChanges) {
-      isClosingRef.current = true
       handleClose()
       return
     }
@@ -111,39 +110,21 @@ export function NoInvoiceReasonDialog({
   }
 
   return (
-    <Dialog
-      open={isOpen}
-      onOpenChange={(open) => {
-        if (!open) {
-          if (isClosingRef.current) {
-            isClosingRef.current = false
-            return
-          }
-          requestClose()
-        }
-      }}
-    >
-      <DialogContent
-        className={`sm:max-w-[500px] ${className}`}
-        onEscapeKeyDown={(e) => {
-          e.preventDefault()
-          requestClose()
-        }}
-        onInteractOutside={(e) => {
-          e.preventDefault()
-          requestClose()
-        }}
-      >
-        <DialogHeader>
-          <DialogTitle className="flex items-center gap-2">
+    <>
+      <FloatingWindow
+        open={isOpen}
+        onOpenChange={(open) => { if (!open) requestClose() }}
+        title={
+          <>
             <AlertCircle className="h-5 w-5 text-orange-600" />
             Motiv nefacturare
-          </DialogTitle>
-          <DialogDescription>
-            Selectați motivul pentru care acest tichet nu se va factura.
-          </DialogDescription>
-        </DialogHeader>
-
+          </>
+        }
+        description="Selectați motivul pentru care acest tichet nu se va factura."
+        className={`sm:max-w-[500px] ${className}`}
+        unsaved={hasUnsavedChanges}
+        dismissOutside
+      >
         <div className="space-y-4 py-4">
           <RadioGroup value={selectedReason} onValueChange={setSelectedReason}>
             <div className="space-y-3">
@@ -204,7 +185,7 @@ export function NoInvoiceReasonDialog({
             Confirmă
           </Button>
         </DialogFooter>
-      </DialogContent>
+      </FloatingWindow>
       <AlertDialog open={showCloseConfirm} onOpenChange={setShowCloseConfirm}>
         <AlertDialogContent>
           <AlertDialogHeader>
@@ -218,7 +199,6 @@ export function NoInvoiceReasonDialog({
             <AlertDialogAction
               onClick={() => {
                 setShowCloseConfirm(false)
-                isClosingRef.current = true
                 handleClose()
               }}
             >
@@ -227,6 +207,6 @@ export function NoInvoiceReasonDialog({
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </Dialog>
+    </>
   )
 }

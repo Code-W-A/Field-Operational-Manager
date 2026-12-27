@@ -117,15 +117,12 @@ export function DocumentEditorWindow({
       <DialogContent
         ref={windowRef}
         {...floating.contentProps}
-        className="h-[95dvh] w-[calc(100%-2rem)] max-w-[1600px] grid-rows-[auto_minmax(0,1fr)_auto] gap-0 overflow-hidden p-0 transition-none focus:outline-none"
+        className="h-[95dvh] w-[calc(100%-2rem)] max-w-[1600px] grid-rows-[auto_minmax(0,1fr)_auto] gap-0 overflow-hidden p-0 focus:outline-none"
         // The window itself takes the focus: a field would scroll the document to it.
         onOpenAutoFocus={(event) => {
           event.preventDefault()
           windowRef.current?.focus({ preventScroll: true })
         }}
-        // Esc closes the floating window it is pressed in, not one that is only open beside it.
-        onEscapeKeyDown={(event) => { if (floating.enabled) event.preventDefault() }}
-        onKeyDown={(event) => { if (floating.enabled && event.key === "Escape") close() }}
       >
         <div className={cn("flex items-center gap-3 border-b bg-slate-50 py-3 pl-4 pr-12 sm:pl-6", floating.enabled && "cursor-move")}>
           <span aria-hidden className={cn("flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-sm font-bold text-white", text.color)}>

@@ -27,7 +27,8 @@ import { cn } from "@/lib/utils"
 import { ContractSelect } from "./contract-select"
 // Importăm componenta ClientForm
 import { ClientForm } from "./client-form"
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { FloatingWindow } from "@/components/ui/floating-window"
+import { mayLeaveWindows } from "@/components/ui/unsaved-windows"
 import { formatDateTime24, formatTime24, toDateSafe } from "@/lib/utils/time-format"
 // Import the TimeSelector component
 import { TimeSelector } from "./time-selector"
@@ -246,6 +247,8 @@ export const LucrareForm = forwardRef<LucrareFormRef, LucrareFormProps>(
 
     const [isAddClientDialogOpen, setIsAddClientDialogOpen] = useState(false)
     const [isEditClientDialogOpen, setIsEditClientDialogOpen] = useState(false)
+    // Clientul din fereastra de editare rămâne același și dacă pe tichet se alege între timp altul.
+    const [editedClient, setEditedClient] = useState<Client | null>(null)
     const [tehnicieni, setTehnicieni] = useState<any[]>([])
     const [technicianGroups, setTechnicianGroups] = useState<TechnicianGroup[]>([])
     const [loadingTehnicieni, setLoadingTehnicieni] = useState(true)
@@ -1589,6 +1592,15 @@ export const LucrareForm = forwardRef<LucrareFormRef, LucrareFormProps>(
       setIsAddClientDialogOpen(false)
     }
 
+    // O singură fereastră de client odată: cea nouă îi ia locul celei deschise.
+    const openClientWindow = (kind: "add" | "edit" | "equipment") => {
+      if (!mayLeaveWindows()) return
+      setEditedClient(kind === "add" ? null : selectedClient)
+      setIsAddClientDialogOpen(kind === "add")
+      setIsEditClientDialogOpen(kind === "edit")
+      setIsEditEquipmentDialogOpen(kind === "equipment")
+    }
+
     // Funcție pentru a deschide editarea clientului selectat pentru adăugarea de locații
     const handleAddLocationToClient = () => {
       if (!selectedClient) {
@@ -1599,7 +1611,7 @@ export const LucrareForm = forwardRef<LucrareFormRef, LucrareFormProps>(
         })
         return
       }
-      setIsEditClientDialogOpen(true)
+      openClientWindow("edit")
     }
 
     // Funcție pentru a gestiona editarea cu succes a clientului
@@ -1662,7 +1674,7 @@ export const LucrareForm = forwardRef<LucrareFormRef, LucrareFormProps>(
       })
 
       // Deschidem dialogul de editare
-      setIsEditEquipmentDialogOpen(true)
+      openClientWindow("equipment")
     }
 
     const handleEquipmentEdited = async () => {
@@ -2410,7 +2422,7 @@ export const LucrareForm = forwardRef<LucrareFormRef, LucrareFormProps>(
                     </div>
                   </PopoverContent>
                 </Popover>
-                <Button variant="outline" size="icon" onClick={() => setIsAddClientDialogOpen(true)} disabled={associationLocked}>
+                <Button variant="outline" size="icon" onClick={() => openClientWindow("add")} disabled={associationLocked}>
                   <Plus className="h-4 w-4" />
                 </Button>
               </div>
@@ -3113,54 +3125,52 @@ export const LucrareForm = forwardRef<LucrareFormRef, LucrareFormProps>(
           )}
 
           {/* Dialog pentru adăugarea unui client nou */}
-          <Dialog open={isAddClientDialogOpen} onOpenChange={setIsAddClientDialogOpen}>
-            <DialogContent className="w-[calc(100%-2rem)] max-w-[600px] max-h-[90vh] overflow-y-auto">
-              <DialogHeader>
-                <DialogTitle>Adaugă Client Nou</DialogTitle>
-              </DialogHeader>
-              <ClientForm onSuccess={handleClientAdded} onCancel={() => setIsAddClientDialogOpen(false)} />
-            </DialogContent>
-          </Dialog>
+          <FloatingWindow
+            open={isAddClientDialogOpen}
+            onOpenChange={setIsAddClientDialogOpen}
+            title="Adaugă Client Nou"
+            className="w-[calc(100%-2rem)] max-w-[600px] max-h-[90vh] overflow-y-auto"
+          >
+            <ClientForm onSuccess={handleClientAdded} onCancel={() => setIsAddClientDialogOpen(false)} />
+          </FloatingWindow>
 
           {/* Dialog pentru editarea clientului selectat */}
-          <Dialog open={isEditClientDialogOpen} onOpenChange={setIsEditClientDialogOpen}>
-            <DialogContent className="w-[calc(100%-2rem)] max-w-[800px] max-h-[90vh] overflow-y-auto">
-              <DialogHeader>
-                <DialogTitle>Editează {selectedClient?.nume} - Adaugă Locații</DialogTitle>
-              </DialogHeader>
-              {selectedClient && (
-                <ClientForm
-                  mode="edit"
-                  client={selectedClient} 
-                  onSuccess={handleClientEdited} 
-                  onCancel={() => setIsEditClientDialogOpen(false)} 
-                />
-              )}
-            </DialogContent>
-          </Dialog>
+          <FloatingWindow
+            open={isEditClientDialogOpen}
+            onOpenChange={setIsEditClientDialogOpen}
+            title={`Editează ${editedClient?.nume} - Adaugă Locații`}
+            className="w-[calc(100%-2rem)] max-w-[800px] max-h-[90vh] overflow-y-auto"
+          >
+            {editedClient && (
+              <ClientForm
+                mode="edit"
+                client={editedClient}
+                onSuccess={handleClientEdited}
+                onCancel={() => setIsEditClientDialogOpen(false)}
+              />
+            )}
+          </FloatingWindow>
 
           {/* Dialog pentru editarea echipamentului din cardul de garanție */}
-          <Dialog open={isEditEquipmentDialogOpen} onOpenChange={setIsEditEquipmentDialogOpen}>
-            <DialogContent className="w-[calc(100%-2rem)] max-w-[800px] max-h-[90vh] overflow-y-auto">
-              <DialogHeader>
-                <DialogTitle>Editează Client - {selectedClient?.nume}</DialogTitle>
-                <p className="text-sm text-muted-foreground mt-2">
-                  Găsiți echipamentul "{equipmentToEdit?.equipment.nume}" în lista de echipamente și editați perioada de garanție.
-                </p>
-              </DialogHeader>
-              {selectedClient && equipmentToEdit && (
-                <ClientForm
-                  mode="edit"
-                  client={selectedClient} 
-                  onSuccess={handleEquipmentEdited} 
-                  onCancel={() => {
-                    setIsEditEquipmentDialogOpen(false)
-                    setEquipmentToEdit(null)
-                  }}
-                />
-              )}
-            </DialogContent>
-          </Dialog>
+          <FloatingWindow
+            open={isEditEquipmentDialogOpen}
+            onOpenChange={setIsEditEquipmentDialogOpen}
+            title={`Editează Client - ${editedClient?.nume}`}
+            description={`Găsiți echipamentul "${equipmentToEdit?.equipment.nume}" în lista de echipamente și editați perioada de garanție.`}
+            className="w-[calc(100%-2rem)] max-w-[800px] max-h-[90vh] overflow-y-auto"
+          >
+            {editedClient && equipmentToEdit && (
+              <ClientForm
+                mode="edit"
+                client={editedClient}
+                onSuccess={handleEquipmentEdited}
+                onCancel={() => {
+                  setIsEditEquipmentDialogOpen(false)
+                  setEquipmentToEdit(null)
+                }}
+              />
+            )}
+          </FloatingWindow>
 
           {isEdit && (
             <div className="space-y-2">

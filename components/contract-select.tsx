@@ -4,7 +4,7 @@ import { useState, useEffect, useRef } from "react"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Button } from "@/components/ui/button"
 import { Plus, Loader2, Search, X } from "lucide-react"
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { FloatingWindow } from "@/components/ui/floating-window"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { collection, query, orderBy, onSnapshot, addDoc, serverTimestamp, where, updateDoc, doc } from "firebase/firestore"
@@ -407,200 +407,190 @@ export function ContractSelect({
       )}
 
       {/* Dialog pentru selecția contractelor */}
-      <Dialog open={isSelectDialogOpen} onOpenChange={setIsSelectDialogOpen}>
-        <DialogContent className="w-[calc(100%-2rem)] max-w-[600px] max-h-[80vh]">
-          <DialogHeader>
-            <DialogTitle>Selectați Contractul</DialogTitle>
-          </DialogHeader>
-          
-          <div className="flex flex-col gap-4 py-4">
-            {/* Input de căutare */}
-            <div className="relative">
-              <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-              <Input
-                ref={searchInputRef}
-                placeholder="Căutați contract după nume, număr sau tip..."
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
-                className="pl-10 pr-4 h-11"
-                autoFocus
-              />
-              {searchTerm && (
+      <FloatingWindow
+        open={isSelectDialogOpen}
+        onOpenChange={setIsSelectDialogOpen}
+        title="Selectați Contractul"
+        className="w-[calc(100%-2rem)] max-w-[600px] max-h-[80vh]"
+      >
+        <div className="flex flex-col gap-4 py-4">
+          {/* Input de căutare */}
+          <div className="relative">
+            <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+            <Input
+              ref={searchInputRef}
+              placeholder="Căutați contract după nume, număr sau tip..."
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              className="pl-10 pr-4 h-11"
+              autoFocus
+            />
+            {searchTerm && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="absolute right-1 top-1/2 transform -translate-y-1/2 h-8 w-8 p-0"
+                onClick={() => setSearchTerm("")}
+              >
+                <X className="h-4 w-4" />
+              </Button>
+            )}
+          </div>
+
+          {/* Lista de contracte */}
+          <div className="border rounded-md max-h-[400px] overflow-y-auto">
+            {loading ? (
+              <div className="flex items-center justify-center p-8">
+                <Loader2 className="h-6 w-6 animate-spin mr-2" />
+                <span>Se încarcă contractele...</span>
+              </div>
+            ) : filteredContracts.length > 0 ? (
+              <div className="divide-y">
+                {filteredContracts.map((contract) => (
+                  <div
+                    key={contract.id}
+                    className={`p-4 hover:bg-muted/50 cursor-pointer transition-colors ${
+                      value === contract.id ? "bg-muted" : ""
+                    }`}
+                    onClick={() => handleSelectContract(contract.id)}
+                  >
+                    <div className="flex items-center justify-between">
+                      <div className="flex-1 min-w-0">
+                        <h4 className="font-medium text-sm truncate">
+                          {contract.name}
+                        </h4>
+                        <div className="flex items-center gap-4 mt-1 text-xs text-muted-foreground">
+                          <span>Număr: {contract.number}</span>
+                          <span>Tip: {resolveContractType(contract) || "Nespecificat"}</span>
+                        </div>
+                      </div>
+                      {value === contract.id && (
+                        <div className="flex items-center text-primary">
+                          <span className="text-xs mr-1">Selectat</span>
+                          <div className="w-2 h-2 bg-primary rounded-full"></div>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : allowedContracts.length > 0 ? (
+              <div className="p-8 text-center text-muted-foreground">
+                <Search className="h-8 w-8 mx-auto mb-2 opacity-50" />
+                <p>Nu s-au găsit contracte pentru "{searchTerm}"</p>
                 <Button
-                  type="button"
                   variant="ghost"
                   size="sm"
-                  className="absolute right-1 top-1/2 transform -translate-y-1/2 h-8 w-8 p-0"
+                  className="mt-2"
                   onClick={() => setSearchTerm("")}
                 >
-                  <X className="h-4 w-4" />
+                  Șterge căutarea
                 </Button>
-              )}
-            </div>
-
-            {/* Lista de contracte */}
-            <div className="border rounded-md max-h-[400px] overflow-y-auto">
-              {loading ? (
-                <div className="flex items-center justify-center p-8">
-                  <Loader2 className="h-6 w-6 animate-spin mr-2" />
-                  <span>Se încarcă contractele...</span>
-                </div>
-              ) : filteredContracts.length > 0 ? (
-                <div className="divide-y">
-                  {filteredContracts.map((contract) => (
-                    <div
-                      key={contract.id}
-                      className={`p-4 hover:bg-muted/50 cursor-pointer transition-colors ${
-                        value === contract.id ? "bg-muted" : ""
-                      }`}
-                      onClick={() => handleSelectContract(contract.id)}
+              </div>
+            ) : (
+              <div className="p-8 text-center text-muted-foreground">
+                {clientIdFilter ? (
+                  <p>Nu există contracte asignate acestui client</p>
+                ) : (
+                  <>
+                    <p>Nu există contracte disponibile</p>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="mt-2"
+                      onClick={() => {
+                        setIsSelectDialogOpen(false)
+                        setIsAddDialogOpen(true)
+                      }}
                     >
-                      <div className="flex items-center justify-between">
-                        <div className="flex-1 min-w-0">
-                          <h4 className="font-medium text-sm truncate">
-                            {contract.name}
-                          </h4>
-                          <div className="flex items-center gap-4 mt-1 text-xs text-muted-foreground">
-                            <span>Număr: {contract.number}</span>
-                            <span>Tip: {resolveContractType(contract) || "Nespecificat"}</span>
-                          </div>
-                        </div>
-                        {value === contract.id && (
-                          <div className="flex items-center text-primary">
-                            <span className="text-xs mr-1">Selectat</span>
-                            <div className="w-2 h-2 bg-primary rounded-full"></div>
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              ) : allowedContracts.length > 0 ? (
-                <div className="p-8 text-center text-muted-foreground">
-                  <Search className="h-8 w-8 mx-auto mb-2 opacity-50" />
-                  <p>Nu s-au găsit contracte pentru "{searchTerm}"</p>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    className="mt-2"
-                    onClick={() => setSearchTerm("")}
-                  >
-                    Șterge căutarea
-                  </Button>
-                </div>
-              ) : (
-                <div className="p-8 text-center text-muted-foreground">
-                  {clientIdFilter ? (
-                    <p>Nu există contracte asignate acestui client</p>
-                  ) : (
-                    <>
-                      <p>Nu există contracte disponibile</p>
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        className="mt-2"
-                        onClick={() => {
-                          setIsSelectDialogOpen(false)
-                          setIsAddDialogOpen(true)
-                        }}
-                      >
-                        <Plus className="h-4 w-4 mr-1" />
-                        Adaugă primul contract
-                      </Button>
-                    </>
-                  )}
-                </div>
-              )}
-            </div>
+                      <Plus className="h-4 w-4 mr-1" />
+                      Adaugă primul contract
+                    </Button>
+                  </>
+                )}
+              </div>
+            )}
           </div>
-
-       
-        </DialogContent>
-      </Dialog>
+        </div>
+      </FloatingWindow>
 
       {/* Dialog pentru adăugarea unui contract nou */}
-      <Dialog open={isAddDialogOpen} onOpenChange={(open) => {
-        if (!open) {
-          handleCloseAttempt()
-        } else {
-          setIsAddDialogOpen(open)
-        }
-      }}>
-        <DialogContent
-          className="w-[calc(100%-2rem)] max-w-[400px]"
-          onEscapeKeyDown={(e) => {
-            e.preventDefault()
+      <FloatingWindow
+        open={isAddDialogOpen}
+        onOpenChange={(open) => {
+          if (!open) {
             handleCloseAttempt()
-          }}
-          onInteractOutside={(e) => {
-            e.preventDefault()
-            handleCloseAttempt()
-          }}
-        >
-          <DialogHeader>
-            <DialogTitle>Adaugă Contract Nou</DialogTitle>
-          </DialogHeader>
-          <div className="grid gap-4 py-4">
-            <div className="space-y-2">
-              <Label htmlFor="contractName">Nume Contract</Label>
-              <Input
-                id="contractName"
-                value={newContractName}
-                onChange={(e) => setNewContractName(e.target.value)}
-                placeholder="Introduceți numele contractului"
-              />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="contractNumber">Număr Contract</Label>
-              <Input
-                id="contractNumber"
-                value={newContractNumber}
-                onChange={(e) => setNewContractNumber(e.target.value)}
-                placeholder="Introduceți numărul contractului"
-              />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="contractType">Tip Contract</Label>
-              <Select value={newContractType} onValueChange={setNewContractType}>
-                <SelectTrigger id="contractType">
-                  <SelectValue placeholder="Selectați tipul contractului" />
-                </SelectTrigger>
-                <SelectContent>
-                  {contractTypeOptions?.length ? (
-                    contractTypeOptions.map((opt) => (
-                      <SelectItem key={opt.id} value={opt.name}>
-                        {opt.name}
-                      </SelectItem>
-                    ))
-                  ) : (
-                    <>
-                      <SelectItem value="Abonament">Abonament</SelectItem>
-                      <SelectItem value="Cu plată la intervenție">Cu plată la intervenție</SelectItem>
-                    </>
-                  )}
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="flex justify-end gap-2">
-              <Button variant="outline" onClick={handleCloseAttempt}>
-                Anulează
-              </Button>
-              <Button
-                onClick={handleAddContract}
-                disabled={isSubmitting || !newContractName || !newContractNumber || !newContractType}
-              >
-                {isSubmitting ? (
-                  <>
-                    <Loader2 className="mr-2 h-4 w-4 animate-spin" /> Se procesează...
-                  </>
-                ) : (
-                  "Adaugă"
-                )}
-              </Button>
-            </div>
+          } else {
+            setIsAddDialogOpen(open)
+          }
+        }}
+        title="Adaugă Contract Nou"
+        className="w-[calc(100%-2rem)] max-w-[400px]"
+        unsaved={hasUnsavedChanges()}
+        saving={isSubmitting}
+        dismissOutside
+      >
+        <div className="grid gap-4 py-4">
+          <div className="space-y-2">
+            <Label htmlFor="contractName">Nume Contract</Label>
+            <Input
+              id="contractName"
+              value={newContractName}
+              onChange={(e) => setNewContractName(e.target.value)}
+              placeholder="Introduceți numele contractului"
+            />
           </div>
-        </DialogContent>
-      </Dialog>
+          <div className="space-y-2">
+            <Label htmlFor="contractNumber">Număr Contract</Label>
+            <Input
+              id="contractNumber"
+              value={newContractNumber}
+              onChange={(e) => setNewContractNumber(e.target.value)}
+              placeholder="Introduceți numărul contractului"
+            />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="contractType">Tip Contract</Label>
+            <Select value={newContractType} onValueChange={setNewContractType}>
+              <SelectTrigger id="contractType">
+                <SelectValue placeholder="Selectați tipul contractului" />
+              </SelectTrigger>
+              <SelectContent>
+                {contractTypeOptions?.length ? (
+                  contractTypeOptions.map((opt) => (
+                    <SelectItem key={opt.id} value={opt.name}>
+                      {opt.name}
+                    </SelectItem>
+                  ))
+                ) : (
+                  <>
+                    <SelectItem value="Abonament">Abonament</SelectItem>
+                    <SelectItem value="Cu plată la intervenție">Cu plată la intervenție</SelectItem>
+                  </>
+                )}
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="flex justify-end gap-2">
+            <Button variant="outline" onClick={handleCloseAttempt}>
+              Anulează
+            </Button>
+            <Button
+              onClick={handleAddContract}
+              disabled={isSubmitting || !newContractName || !newContractNumber || !newContractType}
+            >
+              {isSubmitting ? (
+                <>
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" /> Se procesează...
+                </>
+              ) : (
+                "Adaugă"
+              )}
+            </Button>
+          </div>
+        </div>
+      </FloatingWindow>
 
       {/* Close confirmation alert */}
       <AlertDialog open={showCloseAlert} onOpenChange={setShowCloseAlert}>

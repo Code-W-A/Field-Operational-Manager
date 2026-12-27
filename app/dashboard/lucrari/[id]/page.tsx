@@ -5,6 +5,7 @@ import { romanianWorkDate, romanianWorkTime, romanianWorkDisplay } from "@/packa
 import { isInstallationV1 } from "@/types/installation"
 import { sendWorkOrderNotifications } from "@/components/work-order-notification-service"
 import { TicketDialog } from "@/components/ticket-dialog"
+import { mayLeaveWindows } from "@/components/ui/unsaved-windows"
 import { ticketEditDraft } from "@/lib/work-documents/ticket-edit-draft"
 import { InstallationWorkspace } from "@/components/installation-workspace"
 import { InstallationTicketDetails } from "@/components/installation/ticket-details"
@@ -329,7 +330,11 @@ export default function LucrarePage({ params }: { params: Promise<{ id: string }
   const fromIstoricEchipament = fromSource === "istoric-echipament"
   const exitHref = ticketExitHref(fromSource)
   const afterArchiveHref = ticketExitHref(fromSource, fromArhivate ? "/dashboard/arhivate" : "/dashboard/lucrari")
-  const handleExit = () => fromSource === "dashboard" ? router.push(exitHref) : router.back()
+  const handleExit = () => {
+    if (!mayLeaveWindows()) return
+    if (fromSource === "dashboard") router.push(exitHref)
+    else router.back()
+  }
 
   /** Păstrează accesul tehnicianului din fluxul „Istoric echipament” la tichete înrudite (ex. lucrarea inițială). */
   const relatedTicketUrl = useCallback(
@@ -355,6 +360,7 @@ export default function LucrarePage({ params }: { params: Promise<{ id: string }
   const isReadOnlyTechView = role === "tehnician" && fromIstoricEchipament && !isAssignedTehnician
   const [activeTab, setActiveTab] = useState("detalii")
   const [isReinterventionReasonDialogOpen, setIsReinterventionReasonDialogOpen] = useState(false)
+  const [isPostponeOpen, setIsPostponeOpen] = useState(false)
   const [isCancelDialogOpen, setIsCancelDialogOpen] = useState(false)
   const [cancelReason, setCancelReason] = useState("")
   const [isCancelling, setIsCancelling] = useState(false)
@@ -4648,19 +4654,10 @@ export default function LucrarePage({ params }: { params: Promise<{ id: string }
 
                 {lucrare.statusLucrare !== "Amânată" && lucrare.statusLucrare !== "Finalizat" && (
                   <div className="mt-6 flex flex-col items-stretch border-t pt-4">
-                    <PostponeWorkDialog
-                      lucrareId={lucrare.id!}
-                      onSuccess={() => {
-                        toast({
-                          title: "Tichet amânat",
-                          description: fromSource === "dashboard" ? "Vei fi redirecționat către Dashboard." : "Vei fi redirecționat către lista de tichete.",
-                        })
-                        setTimeout(() => {
-                          router.push(exitHref)
-                        }, 2000)
-                      }}
-                      className="w-full sm:self-end"
-                    />
+                    <Button variant="outline" size="sm" className="w-full sm:self-end" onClick={() => setIsPostponeOpen(true)}>
+                      <Clock className="h-4 w-4 mr-2" />
+                      Amână intervenția
+                    </Button>
                   </div>
                 )}
               </CardContent>
@@ -4739,6 +4736,22 @@ export default function LucrarePage({ params }: { params: Promise<{ id: string }
       )}
 
     </DashboardShell>
+
+    {/* Stă în afara taburilor, ca să rămână deschis la schimbarea tabului. */}
+    <PostponeWorkDialog
+      lucrareId={lucrare.id!}
+      open={isPostponeOpen}
+      onOpenChange={setIsPostponeOpen}
+      onSuccess={() => {
+        toast({
+          title: "Tichet amânat",
+          description: fromSource === "dashboard" ? "Vei fi redirecționat către Dashboard." : "Vei fi redirecționat către lista de tichete.",
+        })
+        setTimeout(() => {
+          router.push(exitHref)
+        }, 2000)
+      }}
+    />
 
     {/* Dialog pentru selectarea motivelor reintervenției */}
     <ReinterventionReasonDialog

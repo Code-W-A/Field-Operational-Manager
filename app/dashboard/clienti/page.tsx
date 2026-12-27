@@ -6,13 +6,8 @@ import { useState, useEffect, useMemo, useCallback, useRef } from "react"
 import { format } from "date-fns"
 import { ro } from "date-fns/locale"
 import { Button } from "@/components/ui/button"
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog"
+import { FloatingWindow } from "@/components/ui/floating-window"
+import { mayLeaveWindows } from "@/components/ui/unsaved-windows"
 import { DashboardHeader } from "@/components/dashboard-header"
 import { DashboardShell } from "@/components/dashboard-shell"
 import { Eye, Pencil, Trash2, Loader2, AlertCircle, Plus } from "lucide-react"
@@ -531,6 +526,7 @@ export default function Clienti() {
     if (window.confirm("Sunteți sigur că doriți să ștergeți acest client?")) {
       try {
         await deleteClient(id)
+        if (selectedClient?.id === id) handleEditDialogClose()
         // Refresh data after deletion
         refreshData()
       } catch (err) {
@@ -547,6 +543,10 @@ export default function Clienti() {
       e.stopPropagation()
     }
 
+    // O singură fereastră de client odată: cea nouă îi ia locul celei deschise.
+    if (isEditDialogOpen && selectedClient?.id === client.id) return
+    if (!mayLeaveWindows()) return
+    setIsAddDialogOpen(false)
     setSelectedClient(client)
     setIsEditDialogOpen(true)
 
@@ -568,7 +568,16 @@ export default function Clienti() {
     }
   }
 
+  const handleAddDialogChange = (open: boolean) => {
+    if (open) {
+      if (!mayLeaveWindows()) return
+      if (isEditDialogOpen) handleEditDialogClose()
+    }
+    setIsAddDialogOpen(open)
+  }
+
   const handleViewDetails = (id: string) => {
+    if (!mayLeaveWindows()) return
     router.push(`/dashboard/clienti/${id}`)
   }
 
@@ -748,7 +757,7 @@ export default function Clienti() {
       <DashboardHeader heading="Clienți" text="Gestionați baza de date a clienților">
         <ClientAddDialog
           open={isAddDialogOpen}
-          onOpenChange={setIsAddDialogOpen}
+          onOpenChange={handleAddDialogChange}
           onClientCreated={() => {
             refreshData()
           }}
@@ -761,34 +770,31 @@ export default function Clienti() {
       </DashboardHeader>
 
       {/* Dialog for editing the client */}
-      <Dialog
+      <FloatingWindow
         open={isEditDialogOpen}
         onOpenChange={(open) => {
           if (!open) {
-            // Când se încearcă închiderea dialogului prin click în afara lui
             handleCloseEditDialog()
           } else {
             setIsEditDialogOpen(open)
           }
         }}
+        title="Editează Client"
+        description="Modificați detaliile clientului"
+        className="w-[calc(100%-2rem)] max-w-5xl max-h-[90vh] overflow-y-auto"
       >
-        <DialogContent className="w-[calc(100%-2rem)] max-w-5xl max-h-[90vh] overflow-y-auto">
-          <DialogHeader>
-            <DialogTitle>Editează Client</DialogTitle>
-            <DialogDescription>Modificați detaliile clientului</DialogDescription>
-          </DialogHeader>
-          {selectedClient && (
-            <ClientForm
-              mode="edit"
-              ref={editFormRef}
-              client={selectedClient}
-              onSuccess={handleEditSuccess}
-              onCancel={handleCloseEditDialog}
-              initialEquipmentSelection={initialEquipmentSelection}
-            />
-          )}
-        </DialogContent>
-      </Dialog>
+        {selectedClient && (
+          <ClientForm
+            key={selectedClient.id}
+            mode="edit"
+            ref={editFormRef}
+            client={selectedClient}
+            onSuccess={handleEditSuccess}
+            onCancel={handleCloseEditDialog}
+            initialEquipmentSelection={initialEquipmentSelection}
+          />
+        )}
+      </FloatingWindow>
 
       <div className="space-y-4">
         <div className="flex flex-col sm:flex-row sm:justify-between gap-4">

@@ -12,6 +12,8 @@ import { OfferEvidencePanel } from "@/components/offer/offer-evidence-panel"
 import { ProductTableForm, type ProductItem } from "@/components/product-table-form"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { useFloatingDialog } from "@/components/ui/floating-dialog"
+import { useUnsavedWindow } from "@/components/ui/unsaved-windows"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
@@ -29,6 +31,7 @@ import { formatDateTime } from "@/lib/crm/presenters"
 import { getDateValue } from "@/lib/crm/activity"
 import { crmStorageProvider } from "@/lib/crm/storage/provider"
 import { generateOfferPdf } from "@/lib/utils/offer-pdf"
+import { cn } from "@/lib/utils"
 import { blobToBase64, buildPricingConditions, isValidEmail, normalizeEmail } from "@/lib/work-documents/shared"
 import { getCrmFileOpenUrl } from "@/lib/crm/file-preview"
 import { DEFAULT_OFFER_VAT_PERCENT, getDefaultOfferVatPercent } from "@/lib/settings/offer-vat"
@@ -72,6 +75,7 @@ export default function OpportunityOffersPage() {
   const [crmClient, setCrmClient] = useState<CrmClient | null>(null)
   const [contacts, setContacts] = useState<CrmClientContact[]>([])
   const [offerEditorOpen, setOfferEditorOpen] = useState(false)
+  const floatingEditor = useFloatingDialog(offerEditorOpen)
   const [sourceOfferVersion, setSourceOfferVersion] = useState<number | null>(null)
   const loadedOfferVat = useRef(false)
   const [dossierOfferId, setDossierOfferId] = useState<string | null>(null)
@@ -96,16 +100,18 @@ export default function OpportunityOffersPage() {
   const [issuingOffer, setIssuingOffer] = useState(false)
   const [deletingDraftOfferId, setDeletingDraftOfferId] = useState<string | null>(null)
   const [startingNewOffer, setStartingNewOffer] = useState(false)
-  const editorBaseline = useRef<string | null>(null)
+  const [editorBaseline, setEditorBaseline] = useState<string | null>(null)
   const captureEditorBaseline = useRef(false)
   const editorFingerprint = JSON.stringify({ products, optionalProducts, vatPercent, adjustmentPercent, commercialTerms, comments, validityText, subject, message, emailAttachments })
   // Capture the applied form after all state setters commit, including identical snapshots.
   useEffect(() => {
     if (captureEditorBaseline.current) {
-      editorBaseline.current = editorFingerprint
+      setEditorBaseline(editorFingerprint)
       captureEditorBaseline.current = false
     }
   })
+  const hasUnsavedOffer = editorBaseline !== null && editorBaseline !== editorFingerprint
+  useUnsavedWindow(offerEditorOpen && hasUnsavedOffer, offerEditorOpen && (savingDraft || issuingOffer))
 
   const subtotal = useMemo(() => computeOfferSubtotal(products), [products])
   const adjustment = parseAdjustmentPercent(adjustmentPercent)
@@ -250,6 +256,10 @@ export default function OpportunityOffersPage() {
     if (!canOpenEditor || savingDraft || issuingOffer) return
     const snapshot = offer.snapshot
     if (!snapshot) return
+    if (hasUnsavedOffer && !window.confirm(`Există modificări nesalvate. Renunți la ele și deschizi oferta V${offer.version}?`)) {
+      setOfferEditorOpen(true)
+      return
+    }
     captureEditorBaseline.current = true
     loadedOfferVat.current = true
     setVatPercent(snapshot.vatPercent == null || !Number.isFinite(snapshot.vatPercent) ? "" : String(snapshot.vatPercent))
@@ -293,7 +303,7 @@ export default function OpportunityOffersPage() {
       })
       return
     }
-    if (editorBaseline.current !== null && editorBaseline.current !== editorFingerprint &&
+    if (hasUnsavedOffer &&
       !window.confirm("Există modificări nesalvate. Renunți la ele și începi o ofertă nouă?")) {
       setOfferEditorOpen(true)
       return
@@ -370,7 +380,7 @@ export default function OpportunityOffersPage() {
         actorId: user.uid,
       })
       setEditingDraftOfferId(offerId)
-      editorBaseline.current = editorFingerprint
+      setEditorBaseline(editorFingerprint)
       toast({ title: "Draft salvat", description: "Oferta a fost salvată ca draft." })
       await load()
     } catch (error) {
@@ -815,9 +825,9 @@ export default function OpportunityOffersPage() {
           </div>
         </div>
 
-        <Dialog open={offerEditorOpen} onOpenChange={(open) => { if (!editorBusy) setOfferEditorOpen(open) }}>
-          <DialogContent className="[&_[aria-invalid=true]]:border-red-500 flex max-h-[95vh] w-[calc(100%-2rem)] max-w-[1600px] min-h-0 flex-col gap-0 overflow-hidden p-0">
-            <DialogHeader className="min-w-0 shrink-0 space-y-2 border-b border-neutral-200/80 bg-neutral-50/50 px-5 py-4 text-left pr-10 sm:px-7 sm:py-5 sm:pr-12">
+        <Dialog open={offerEditorOpen} modal={!floatingEditor.enabled} onOpenChange={(open) => { if (!editorBusy) setOfferEditorOpen(open) }}>
+          <DialogContent {...floatingEditor.contentProps} className="[&_[aria-invalid=true]]:border-red-500 flex max-h-[95vh] w-[calc(100%-2rem)] max-w-[1600px] min-h-0 flex-col gap-0 overflow-hidden p-0">
+            <DialogHeader className={cn("min-w-0 shrink-0 space-y-2 border-b border-neutral-200/80 bg-neutral-50/50 px-5 py-4 text-left pr-10 sm:px-7 sm:py-5 sm:pr-12", floatingEditor.enabled && "cursor-move")}>
               <DialogTitle className="text-xl font-semibold tracking-tight text-neutral-900">Editor ofertă</DialogTitle>
               {sourceOfferVersion !== null ? (
                 <p className="text-sm text-blue-800">

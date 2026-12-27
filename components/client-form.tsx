@@ -21,6 +21,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { useFloatingDialog } from "@/components/ui/floating-dialog"
+import { useUnsavedWindow } from "@/components/ui/unsaved-windows"
 import { Badge } from "@/components/ui/badge"
 // Adăugăm importul pentru componenta EquipmentQRCode
 import { EquipmentQRCode } from "@/components/equipment-qr-code"
@@ -148,6 +149,7 @@ const ClientForm = forwardRef(({ mode = "add", client, onSuccess, onCreatedClien
   
   // Add state to track if form has been modified
   const [formModified, setFormModified] = useState(false)
+  const [hasUnsavedData, setHasUnsavedData] = useState(false)
   
   // Initialize form data based on mode
   const [formData, setFormData] = useState({
@@ -316,6 +318,9 @@ const ClientForm = forwardRef(({ mode = "add", client, onSuccess, onCreatedClien
     dynamicSettings: {} as any,
   })
 
+  // Pagina din spatele ferestrei întreabă înainte să piardă ce e nesalvat aici.
+  useUnsavedWindow(hasUnsavedData || (isEchipamentDialogOpen && echipamentFormModified), isSubmitting)
+
   // Use the useUnsavedChanges hook
   const { showDialog, handleNavigation, confirmNavigation, cancelNavigation, pendingUrl } =
     useUnsavedChanges(formModified)
@@ -430,16 +435,18 @@ const ClientForm = forwardRef(({ mode = "add", client, onSuccess, onCreatedClien
       )
 
     setFormModified(Boolean(hasChanged && hasContent))
+    setHasUnsavedData(Boolean(hasChanged && hasContent))
     console.log("Form modified:", hasChanged && hasContent)
   }, [formData, clientContacts, locatii, initialFormState])
 
   // Check if equipment form has been modified
   useEffect(() => {
-    const hasChanged = JSON.stringify(echipamentFormData) !== JSON.stringify(initialEchipamentState)
-    const hasContent = echipamentFormData.nume || echipamentFormData.cod || echipamentFormData.producator || echipamentFormData.model || echipamentFormData.serie || echipamentFormData.dataInstalare || echipamentFormData.observatii
+    const hasNewPhoto = Boolean(echipamentPhotoFile) || echipamentPhotoRemoved
+    const hasChanged = hasNewPhoto || JSON.stringify(echipamentFormData) !== JSON.stringify(initialEchipamentState)
+    const hasContent = hasNewPhoto || echipamentFormData.nume || echipamentFormData.cod || echipamentFormData.producator || echipamentFormData.model || echipamentFormData.serie || echipamentFormData.dataInstalare || echipamentFormData.observatii
 
     setEchipamentFormModified(Boolean(hasChanged && hasContent))
-  }, [echipamentFormData, initialEchipamentState])
+  }, [echipamentFormData, initialEchipamentState, echipamentPhotoFile, echipamentPhotoRemoved])
 
   // Reset form modified state after successful submission
   useEffect(() => {
@@ -660,7 +667,10 @@ const ClientForm = forwardRef(({ mode = "add", client, onSuccess, onCreatedClien
       observatii: "",
     }
 
-    setEchipamentFormData({ ...echipament, dynamicSettings: (echipament as any).dynamicSettings || {} })
+    const formular = { ...echipament, dynamicSettings: (echipament as any).dynamicSettings || {} }
+    setEchipamentFormData(formular)
+    // Fără asta echipamentul abia deschis părea modificat și se cerea confirmare degeaba.
+    setInitialEchipamentState(formular)
     resetEchipamentPhotoState({ fotoUrl: (echipament as any).fotoUrl || "" })
     setEchipamentFormErrors([])
     setIsCodeUnique(true)

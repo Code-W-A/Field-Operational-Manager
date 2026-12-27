@@ -5,7 +5,8 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { Alert, AlertDescription } from "@/components/ui/alert"
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { DialogFooter } from "@/components/ui/dialog"
+import { FloatingWindow } from "@/components/ui/floating-window"
 import { uploadFile, deleteFile } from "@/lib/firebase/storage"
 import { updateLucrare } from "@/lib/firebase/firestore"
 import { deleteField } from "firebase/firestore"
@@ -595,56 +596,54 @@ export function DocumentUpload({ lucrareId, lucrare, onLucrareUpdate, hideOferta
         </div>}
 
         {/* Dialog pentru motivul nefăcturării */}
-        <Dialog open={isMotivDialogOpen} onOpenChange={setIsMotivDialogOpen}>
-          <DialogContent className="sm:max-w-md">
-            <DialogHeader>
-              <DialogTitle>Motivul pentru care nu se facturează</DialogTitle>
-              <DialogDescription>
-                Introdu motivul pentru care acest tichet nu se facturează.
-              </DialogDescription>
-            </DialogHeader>
+        <FloatingWindow
+          open={isMotivDialogOpen}
+          onOpenChange={setIsMotivDialogOpen}
+          title="Motivul pentru care nu se facturează"
+          description="Introdu motivul pentru care acest tichet nu se facturează."
+          className="sm:max-w-md"
+          unsaved={motivTemp.trim() !== (lucrare?.motivNefacturare || "").trim()}
+        >
+          <div className="space-y-2">
+            <textarea
+              className="w-full border rounded p-2 text-sm"
+              rows={4}
+              placeholder="Motivul pentru care nu se facturează"
+              value={motivTemp}
+              onChange={(e) => setMotivTemp(e.target.value)}
+            />
+          </div>
 
-            <div className="space-y-2">
-              <textarea
-                className="w-full border rounded p-2 text-sm"
-                rows={4}
-                placeholder="Motivul pentru care nu se facturează"
-                value={motivTemp}
-                onChange={(e) => setMotivTemp(e.target.value)}
-              />
-            </div>
-
-            <DialogFooter className="flex flex-col-reverse sm:flex-row gap-2">
-              <Button
-                variant="outline"
-                onClick={() => setIsMotivDialogOpen(false)}
-                className="w-full sm:w-auto"
-              >
-                Anulează
-              </Button>
-              <Button
-                className="w-full sm:w-auto"
-                onClick={async () => {
-                  const value = motivTemp.trim()
-                  try {
-                    await updateLucrare(lucrareId, { motivNefacturare: value } as any)
-                    onLucrareUpdate({ ...lucrare, motivNefacturare: value })
-                    if (!value) {
-                      toast({ title: "Salvat", description: "Motivul a fost golit." })
-                    } else {
-                      toast({ title: "Salvat", description: "Motivul a fost salvat." })
-                    }
-                    setIsMotivDialogOpen(false)
-                  } catch (err) {
-                    toast({ title: "Eroare", description: "Nu s-a putut salva motivul.", variant: "destructive" })
+          <DialogFooter className="flex flex-col-reverse sm:flex-row gap-2">
+            <Button
+              variant="outline"
+              onClick={() => setIsMotivDialogOpen(false)}
+              className="w-full sm:w-auto"
+            >
+              Anulează
+            </Button>
+            <Button
+              className="w-full sm:w-auto"
+              onClick={async () => {
+                const value = motivTemp.trim()
+                try {
+                  await updateLucrare(lucrareId, { motivNefacturare: value } as any)
+                  onLucrareUpdate({ ...lucrare, motivNefacturare: value })
+                  if (!value) {
+                    toast({ title: "Salvat", description: "Motivul a fost golit." })
+                  } else {
+                    toast({ title: "Salvat", description: "Motivul a fost salvat." })
                   }
-                }}
-              >
-                Salvează
-              </Button>
-            </DialogFooter>
-          </DialogContent>
-        </Dialog>
+                  setIsMotivDialogOpen(false)
+                } catch (err) {
+                  toast({ title: "Eroare", description: "Nu s-a putut salva motivul.", variant: "destructive" })
+                }
+              }}
+            >
+              Salvează
+            </Button>
+          </DialogFooter>
+        </FloatingWindow>
 
         {/* Dialog pentru selectarea motivului de nefacturare (cu opțiuni predefinite) */}
         <NoInvoiceReasonDialog

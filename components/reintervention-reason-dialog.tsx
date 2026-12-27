@@ -4,7 +4,8 @@ import React, { useEffect, useMemo, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Label } from "@/components/ui/label"
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { DialogFooter } from "@/components/ui/dialog"
+import { FloatingWindow } from "@/components/ui/floating-window"
 import {
   AlertDialog,
   AlertDialogAction,
@@ -61,7 +62,6 @@ export function ReinterventionReasonDialog({
   const dynamicLabels = useMemo(() => (dynamicReasons || []).map((r) => r.name), [dynamicReasons])
   const [dynSelection, setDynSelection] = useState<Record<string, boolean>>({})
   const [showCloseConfirm, setShowCloseConfirm] = useState(false)
-  const isClosingRef = React.useRef(false)
   const warrantyEligibility = useMemo(() => {
     const parsedInterventionDate = toDateSafe(interventionDate)
     if (!parsedInterventionDate) {
@@ -159,7 +159,7 @@ export function ReinterventionReasonDialog({
     }
   }
 
-  const handleCancel = () => {
+  const reset = () => {
     setReasons({
       remediereNeconforma: false,
       necesitaTimpSuplimentar: false,
@@ -168,12 +168,18 @@ export function ReinterventionReasonDialog({
     })
     setTextReinterventie("")
     setDynSelection({})
+  }
+
+  // Din lista de tichete fereastra poate trece direct la alt tichet: motivele nu trec cu ea.
+  useEffect(reset, [lucrareId])
+
+  const handleCancel = () => {
+    reset()
     onClose()
   }
 
   const requestClose = () => {
     if (!hasUnsavedChanges) {
-      isClosingRef.current = true
       handleCancel()
       return
     }
@@ -181,40 +187,22 @@ export function ReinterventionReasonDialog({
   }
 
   return (
-    <Dialog
-      open={isOpen}
-      onOpenChange={(open) => {
-        if (!open) {
-          if (isClosingRef.current) {
-            isClosingRef.current = false
-            return
-          }
-          requestClose()
-        }
-      }}
-    >
-      <DialogContent
-        className={["sm:max-w-md", className].filter(Boolean).join(" ")}
-        onEscapeKeyDown={(e) => {
-          e.preventDefault()
-          requestClose()
-        }}
-        onInteractOutside={(e) => {
-          e.preventDefault()
-          requestClose()
-        }}
-      >
-        <DialogHeader>
-          <DialogTitle className="flex items-center gap-2">
+    <>
+      <FloatingWindow
+        open={isOpen}
+        onOpenChange={(open) => { if (!open) requestClose() }}
+        title={
+          <>
             <RefreshCw className="h-5 w-5 text-orange-600" />
             Motivul reintervenției
-          </DialogTitle>
-          <DialogDescription>
-            Pentru a înțelege cauzele care au dus la necesitatea reintervenției, 
-            te rog să selectezi motivele aplicabile din lista de mai jos.
-          </DialogDescription>
-        </DialogHeader>
-
+          </>
+        }
+        description="Pentru a înțelege cauzele care au dus la necesitatea reintervenției, te rog să selectezi motivele aplicabile din lista de mai jos."
+        className={["sm:max-w-md", className].filter(Boolean).join(" ")}
+        unsaved={hasUnsavedChanges}
+        saving={isSubmitting}
+        dismissOutside
+      >
         <div className="space-y-4">
           <Alert>
             <AlertTriangle className="h-4 w-4" />
@@ -387,7 +375,7 @@ export function ReinterventionReasonDialog({
             )}
           </Button>
         </DialogFooter>
-      </DialogContent>
+      </FloatingWindow>
       <AlertDialog open={showCloseConfirm} onOpenChange={setShowCloseConfirm}>
         <AlertDialogContent>
           <AlertDialogHeader>
@@ -401,7 +389,6 @@ export function ReinterventionReasonDialog({
             <AlertDialogAction
               onClick={() => {
                 setShowCloseConfirm(false)
-                isClosingRef.current = true
                 handleCancel()
               }}
             >
@@ -410,6 +397,6 @@ export function ReinterventionReasonDialog({
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </Dialog>
+    </>
   )
 } 

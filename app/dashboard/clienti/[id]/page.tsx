@@ -7,6 +7,8 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { FloatingWindow } from "@/components/ui/floating-window"
+import { mayLeaveWindows } from "@/components/ui/unsaved-windows"
 import { Separator } from "@/components/ui/separator"
 import { Badge } from "@/components/ui/badge"
 import { TooltipProvider } from "@/components/ui/tooltip"
@@ -135,6 +137,7 @@ export default function ClientPage({ params }: { params: Promise<{ id: string }>
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [isEditDialogOpen, setIsEditDialogOpen] = useState(false)
+  const [editOpening, setEditOpening] = useState(0)
   const [initialEquipmentSelection, setInitialEquipmentSelection] = useState<
     | {
         locationIndex?: number
@@ -193,13 +196,16 @@ export default function ClientPage({ params }: { params: Promise<{ id: string }>
     return () => { active = false }
   }, [id])
 
-  // Modificăm funcția handleEdit pentru a reîmprospăta datele
-  const handleEdit = () => {
-    if (!client) return
-    // Editare client generală – nu auto-selectăm un echipament
-    setInitialEquipmentSelection(undefined)
+  // Fereastra plutește peste pagină: dacă e deja deschisă, se redeschide pe ce s-a cerut acum.
+  const openEdit = (selection?: typeof initialEquipmentSelection) => {
+    if (!client || !mayLeaveWindows()) return
+    setInitialEquipmentSelection(selection)
+    setEditOpening((opening) => opening + 1)
     setIsEditDialogOpen(true)
   }
+
+  // Editare client generală – nu auto-selectăm un echipament
+  const handleEdit = () => openEdit()
 
   const handleEditClose = () => {
     setIsEditDialogOpen(false)
@@ -796,6 +802,9 @@ export default function ClientPage({ params }: { params: Promise<{ id: string }>
                                                     size="sm"
                                                     className="h-8 gap-1.5 px-2.5"
                                                     onClick={() => {
+                                                      // Formularul deschis ar rescrie echipamentele clientului cu cele de dinainte de migrare.
+                                                      if (!mayLeaveWindows()) return
+                                                      setIsEditDialogOpen(false)
                                                       setMigrateContext({
                                                         sourceLocationId: String((locatie as any)?.id || ""),
                                                         sourceLocationName: String(locatie.nume || ""),
@@ -815,15 +824,14 @@ export default function ClientPage({ params }: { params: Promise<{ id: string }>
                                                   variant="outline"
                                                   size="sm"
                                                   className="h-8 gap-1.5 px-2.5"
-                                                  onClick={() => {
-                                                    setInitialEquipmentSelection({
+                                                  onClick={() =>
+                                                    openEdit({
                                                       locationIndex: index,
                                                       equipmentIndex,
                                                       equipmentId: (echipament as any).id,
                                                       equipmentCode: (echipament as any).cod,
                                                     })
-                                                    setIsEditDialogOpen(true)
-                                                  }}
+                                                  }
                                                   title="Editează echipamentul"
                                                 >
                                                   <Pencil className="h-3 w-3" />
@@ -872,23 +880,24 @@ export default function ClientPage({ params }: { params: Promise<{ id: string }>
 
         </div>
 
-        <Dialog open={isEditDialogOpen} onOpenChange={setIsEditDialogOpen}>
-          <DialogContent className="max-w-4xl max-h-[85vh] overflow-y-auto">
-            <DialogHeader>
-              <DialogTitle>Editează client</DialogTitle>
-              <DialogDescription>Actualizează informațiile clientului</DialogDescription>
-            </DialogHeader>
-            {client && (
-              <ClientForm
-                mode="edit"
-                client={client}
-                onSuccess={handleEditSuccess}
-                onCancel={handleEditClose}
-                initialEquipmentSelection={initialEquipmentSelection}
-              />
-            )}
-          </DialogContent>
-        </Dialog>
+        <FloatingWindow
+          open={isEditDialogOpen}
+          onOpenChange={setIsEditDialogOpen}
+          title="Editează client"
+          description="Actualizează informațiile clientului"
+          className="max-w-4xl max-h-[85vh] overflow-y-auto"
+        >
+          {client && (
+            <ClientForm
+              key={editOpening}
+              mode="edit"
+              client={client}
+              onSuccess={handleEditSuccess}
+              onCancel={handleEditClose}
+              initialEquipmentSelection={initialEquipmentSelection}
+            />
+          )}
+        </FloatingWindow>
 
         <Dialog
           open={Boolean(equipmentPhotoPreviewUrl)}

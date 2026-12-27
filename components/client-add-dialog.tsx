@@ -2,15 +2,7 @@
 
 import { useState, type ReactNode } from "react"
 import { ClientForm } from "@/components/client-form"
-import { Button } from "@/components/ui/button"
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from "@/components/ui/dialog"
+import { FloatingWindow } from "@/components/ui/floating-window"
 import {
   AlertDialog,
   AlertDialogAction,
@@ -43,7 +35,7 @@ export function ClientAddDialog({ open, onOpenChange, trigger, onClientCreated }
 
   return (
     <>
-      <Dialog
+      <FloatingWindow
         open={open}
         onOpenChange={(nextOpen) => {
           if (!nextOpen) {
@@ -52,25 +44,22 @@ export function ClientAddDialog({ open, onOpenChange, trigger, onClientCreated }
           }
           onOpenChange(true)
         }}
+        trigger={trigger}
+        title="Adaugă Client Nou"
+        description="Completați detaliile pentru a adăuga un client nou"
+        className="w-[calc(100%-2rem)] max-w-5xl max-h-[90vh] overflow-y-auto"
       >
-        {trigger ? <DialogTrigger asChild>{trigger}</DialogTrigger> : null}
-        <DialogContent className="w-[calc(100%-2rem)] max-w-5xl max-h-[90vh] overflow-y-auto">
-          <DialogHeader>
-            <DialogTitle>Adaugă Client Nou</DialogTitle>
-            <DialogDescription>Completați detaliile pentru a adăuga un client nou</DialogDescription>
-          </DialogHeader>
-          <ClientForm
-            mode="add"
-            onSuccess={() => {
-              onOpenChange(false)
-            }}
-            onCreatedClient={(client) => {
-              onClientCreated?.(client)
-            }}
-            onCancel={handleCloseRequest}
-          />
-        </DialogContent>
-      </Dialog>
+        <ClientForm
+          mode="add"
+          onSuccess={() => {
+            onOpenChange(false)
+          }}
+          onCreatedClient={(client) => {
+            onClientCreated?.(client)
+          }}
+          onCancel={handleCloseRequest}
+        />
+      </FloatingWindow>
 
       <AlertDialog open={showCloseAlert} onOpenChange={setShowCloseAlert}>
         <AlertDialogContent className="w-[calc(100%-2rem)] max-w-[400px]">

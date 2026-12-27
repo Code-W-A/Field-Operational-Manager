@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useEffect, useMemo, useCallback } from "react"
+import { useState, useEffect, useMemo, useCallback, useRef } from "react"
 import { useRouter, useSearchParams } from "next/navigation"
 import Link from "next/link"
 import { DashboardHeader } from "@/components/dashboard-header"
@@ -10,6 +10,8 @@ import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import { Label } from "@/components/ui/label"
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog"
+import { FloatingWindow } from "@/components/ui/floating-window"
+import { mayLeaveWindows } from "@/components/ui/unsaved-windows"
 import { DataTable } from "@/components/data-table/data-table"
 
 type ExtendedColumnDef<T> = ColumnDef<T> & {
@@ -1074,6 +1076,7 @@ const [startDateWorkload, setStartDateWorkload] = useState<{ loading: boolean; c
 
   // Încărcăm locațiile când se schimbă clientul selectat
   useEffect(() => {
+    let current = true
     const loadClientLocations = async () => {
       if (!newContractClientId || newContractClientId === "UNASSIGNED") {
         setClientLocations([])
@@ -1088,6 +1091,7 @@ const [startDateWorkload, setStartDateWorkload] = useState<{ loading: boolean; c
 
       try {
         const clientsList = await getClienti()
+        if (!current) return
         const selectedClient = clientsList.find(c => c.id === newContractClientId)
         
         if (selectedClient && selectedClient.locatii) {
@@ -1097,11 +1101,12 @@ const [startDateWorkload, setStartDateWorkload] = useState<{ loading: boolean; c
         }
       } catch (error) {
         console.error("Eroare la încărcarea locațiilor:", error)
-        setClientLocations([])
+        if (current) setClientLocations([])
       }
     }
 
     loadClientLocations()
+    return () => { current = false }
   }, [newContractClientId])
 
   // Încărcăm echipamentele când se schimbă locația/locațiile selectate
@@ -1121,13 +1126,6 @@ const [startDateWorkload, setStartDateWorkload] = useState<{ loading: boolean; c
     }
     setClientEquipments(eqs)
   }, [newContractLocationIds, newContractLocationId, clientLocations])
-
-  // Inițializare valoare default pentru daysBeforeWork
-  useEffect(() => {
-    if (defaultDaysBeforeWork && !isEditDialogOpen) {
-      setNewContractDaysBeforeWork(defaultDaysBeforeWork)
-    }
-  }, [defaultDaysBeforeWork, isEditDialogOpen])
 
   // Funcție pentru adăugarea unui contract nou
   const handleAddContract = async () => {
@@ -1631,11 +1629,30 @@ const [startDateWorkload, setStartDateWorkload] = useState<{ loading: boolean; c
     }
   }
 
+  // Ferestrele de adăugare și de editare scriu în aceleași câmpuri: una nouă îi ia locul celei deschise.
+  // Numărul spune dacă între timp s-a cerut alta, cât se încărcau datele clientului.
+  const contractWindowRef = useRef(0)
+  const leaveContractWindow = () => {
+    if (!mayLeaveWindows()) return false
+    contractWindowRef.current++
+    setIsAddDialogOpen(false)
+    setIsEditDialogOpen(false)
+    setIsPricingDialogOpen(false)
+    return true
+  }
+
+  const openAddDialog = () => {
+    if (isAddDialogOpen || !leaveContractWindow()) return
+    resetContractForm()
+    setIsAddDialogOpen(true)
+  }
+
   // Funcție pentru deschiderea dialogului de editare
   const openEditDialog = async (contract: Contract) => {
-    if (isReadOnlyDispatcher) {
+    if (isReadOnlyDispatcher || !leaveContractWindow()) {
       return
     }
+    const opening = contractWindowRef.current
     setSelectedContract(contract)
     setNewContractName(contract.name)
     setNewContractNumber(contract.number)
@@ -1663,6 +1680,7 @@ const [startDateWorkload, setStartDateWorkload] = useState<{ loading: boolean; c
     if (contract.clientId) {
       try {
         const clientsList = await getClienti()
+        if (opening !== contractWindowRef.current) return
         const selectedClient = clientsList.find(c => c.id === contract.clientId)
         
         if (selectedClient && selectedClient.locatii) {
@@ -1681,6 +1699,7 @@ const [startDateWorkload, setStartDateWorkload] = useState<{ loading: boolean; c
         }
       } catch (error) {
         console.error("Eroare la încărcarea datelor clientului:", error)
+        if (opening !== contractWindowRef.current) return
       }
     }
     
@@ -1689,7 +1708,7 @@ const [startDateWorkload, setStartDateWorkload] = useState<{ loading: boolean; c
 
   // Funcție pentru deschiderea dialogului de ștergere
   const openDeleteDialog = (contract: Contract) => {
-    if (isReadOnlyDispatcher) {
+    if (isReadOnlyDispatcher || !leaveContractWindow()) {
       return
     }
     setSelectedContract(contract)
@@ -1708,26 +1727,31 @@ const [startDateWorkload, setStartDateWorkload] = useState<{ loading: boolean; c
     }
   }
 
+  const hasNewContractData = Boolean(
+    newContractName || newContractNumber || newContractLocationId || newContractLocationIds.length > 0 ||
+    newContractEquipmentIds.length > 0 || (newContractClientId && newContractClientId !== "UNASSIGNED") ||
+    newContractObservatii || Object.keys(newContractPricing).length > 0 || Object.keys(newContract?.customFields || {}).length > 0
+  )
+  const hasContractChanges =
+    newContractName !== selectedContract?.name ||
+    newContractNumber !== selectedContract?.number ||
+    newContractLocationId !== (selectedContract?.locationId || "") ||
+    JSON.stringify(newContractLocationIds) !==
+      JSON.stringify((selectedContract?.locationNames as any) || (selectedContract?.locationId ? [selectedContract.locationId] : [])) ||
+    JSON.stringify(newContractEquipmentIds) !== JSON.stringify(selectedContract?.equipmentIds || []) ||
+    newContractStartDate !== (selectedContract?.startDate || "") ||
+    newContractRecurrenceInterval !== (selectedContract?.recurrenceInterval || 90) ||
+    newContractRecurrenceUnit !== (selectedContract?.recurrenceUnit || "zile") ||
+    newContractDaysBeforeWork !== (selectedContract?.daysBeforeWork ?? defaultDaysBeforeWork ?? 10) ||
+    newContractClientId !== (selectedContract?.clientId || "UNASSIGNED") ||
+    newContractObservatii !== (selectedContract?.observatii || "") ||
+    JSON.stringify(newContractPricing) !== JSON.stringify(selectedContract?.pricing || {}) ||
+    JSON.stringify(newContract?.customFields || {}) !== JSON.stringify((selectedContract as any)?.customFields || {})
+
   // Function to check if we should show the close confirmation dialog
   const handleCloseDialog = (dialogType: "add" | "edit" | "delete") => {
-    // For contracts, we'll check if the form fields have values
-    if (dialogType === "add" && (newContractName || newContractNumber || newContractLocationId || newContractLocationIds.length > 0 || newContractEquipmentIds.length > 0 || (newContractClientId && newContractClientId !== "UNASSIGNED"))) {
-      setActiveDialog(dialogType)
-      setShowCloseAlert(true)
-    } else if (
-      dialogType === "edit" &&
-      (newContractName !== selectedContract?.name ||
-        newContractNumber !== selectedContract?.number ||
-        newContractLocationId !== (selectedContract?.locationId || "") ||
-        JSON.stringify(newContractLocationIds) !== JSON.stringify((selectedContract?.locationNames as any) || []) ||
-        JSON.stringify(newContractEquipmentIds) !== JSON.stringify(selectedContract?.equipmentIds || []) ||
-        newContractStartDate !== (selectedContract?.startDate || "") ||
-        newContractRecurrenceInterval !== (selectedContract?.recurrenceInterval || 90) ||
-        newContractRecurrenceUnit !== (selectedContract?.recurrenceUnit || "zile") ||
-        newContractDaysBeforeWork !== (selectedContract?.daysBeforeWork || 10) ||
-        newContractClientId !== (selectedContract?.clientId || "UNASSIGNED") ||
-        newContractObservatii !== (selectedContract?.observatii || ""))
-    ) {
+    // The prices window closes with the contract's, so what is typed there would be lost too
+    if ((dialogType === "add" && (hasNewContractData || isPricingDialogOpen)) || (dialogType === "edit" && (hasContractChanges || isPricingDialogOpen))) {
       setActiveDialog(dialogType)
       setShowCloseAlert(true)
     } else {
@@ -1738,11 +1762,7 @@ const [startDateWorkload, setStartDateWorkload] = useState<{ loading: boolean; c
     }
   }
 
-  // Function to confirm dialog close
-  const confirmCloseDialog = () => {
-    setShowCloseAlert(false)
-
-    // Reset form fields
+  const resetContractForm = () => {
     setNewContractName("")
     setNewContractNumber("")
     setNewContractClientId("UNASSIGNED")
@@ -1754,12 +1774,22 @@ const [startDateWorkload, setStartDateWorkload] = useState<{ loading: boolean; c
     setNewContractStartDate("")
     setNewContractRecurrenceInterval(90)
     setNewContractRecurrenceUnit("zile")
-    setNewContractDaysBeforeWork(10)
+    setNewContractDaysBeforeWork(defaultDaysBeforeWork)
+    setDaysBeforeWorkInput(String(defaultDaysBeforeWork))
     setNewContractPricing({})
+    setNewContractPricingCustomFields({})
     setNewContractObservatii("")
+    setNewContract({})
     setClientLocations([])
     setClientEquipments([])
     setSelectedContract(null)
+  }
+
+  // Function to confirm dialog close
+  const confirmCloseDialog = () => {
+    setShowCloseAlert(false)
+    setIsPricingDialogOpen(false)
+    resetContractForm()
 
     // Close the active dialog
     if (activeDialog === "add") setIsAddDialogOpen(false)
@@ -1768,6 +1798,18 @@ const [startDateWorkload, setStartDateWorkload] = useState<{ loading: boolean; c
 
     setActiveDialog(null)
   }
+
+  // Stă în fereastra contractului, ca să rămână deasupra ei.
+  const pricingWindow = (
+    <ContractPricingDialog
+      open={isPricingDialogOpen}
+      onOpenChange={setIsPricingDialogOpen}
+      pricing={newContractPricing}
+      onSave={setNewContractPricing}
+      customFields={newContractPricingCustomFields}
+      onCustomFieldsChange={setNewContractPricingCustomFields}
+    />
+  )
 
   return (
     <TooltipProvider>
@@ -1788,7 +1830,7 @@ const [startDateWorkload, setStartDateWorkload] = useState<{ loading: boolean; c
                 Calendar revizii
               </Button>
               {!isReadOnlyDispatcher && (
-                <Button onClick={() => setIsAddDialogOpen(true)}>
+                <Button onClick={openAddDialog}>
                   <Plus className="mr-2 h-4 w-4" /> Adaugă Contract
                 </Button>
               )}
@@ -1812,7 +1854,7 @@ const [startDateWorkload, setStartDateWorkload] = useState<{ loading: boolean; c
         <div className="text-center py-12">
           <p className="text-muted-foreground">Nu există contracte în sistem.</p>
           {!isReadOnlyDispatcher && (
-            <Button onClick={() => setIsAddDialogOpen(true)} className="mt-4">
+            <Button onClick={openAddDialog} className="mt-4">
               <Plus className="mr-2 h-4 w-4" /> Adaugă primul contract
             </Button>
           )}
@@ -2513,7 +2555,7 @@ const [startDateWorkload, setStartDateWorkload] = useState<{ loading: boolean; c
                 defaultSort={{ id: "createdAt", desc: true }}
                 sorting={tableSorting}
                 onSortingChange={handleSortingChange}
-                onRowClick={(row) => router.push(`/dashboard/contracte/${row.id}`)}
+                onRowClick={(row) => { if (mayLeaveWindows()) router.push(`/dashboard/contracte/${row.id}`) }}
                 getRowHref={(row) => {
                   const id = String((row as any)?.id || "").trim()
                   return id ? `/dashboard/contracte/${id}` : undefined
@@ -2608,7 +2650,7 @@ const [startDateWorkload, setStartDateWorkload] = useState<{ loading: boolean; c
       </Dialog>
 
       {/* Dialog pentru adăugarea unui contract nou */}
-      <Dialog
+      <FloatingWindow
         open={isAddDialogOpen}
         onOpenChange={(open) => {
           if (!open) {
@@ -2617,11 +2659,12 @@ const [startDateWorkload, setStartDateWorkload] = useState<{ loading: boolean; c
             setIsAddDialogOpen(open)
           }
         }}
+        title="Adaugă Contract Nou"
+        className="w-[calc(100%-2rem)] max-w-[900px] max-h-[90vh] overflow-y-auto"
+        unsaved={hasNewContractData}
+        saving={isSubmitting}
       >
-        <DialogContent className="w-[calc(100%-2rem)] max-w-[900px] max-h-[90vh] overflow-y-auto">
-          <DialogHeader>
-            <DialogTitle>Adaugă Contract Nou</DialogTitle>
-          </DialogHeader>
+          {pricingWindow}
           <div className="grid gap-4 py-4">
             {/* Rândul 1: Nume și Număr Contract pe 2 coloane */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -2959,7 +3002,7 @@ const [startDateWorkload, setStartDateWorkload] = useState<{ loading: boolean; c
             </Button>
             <Button
               onClick={handleAddContract}
-              disabled={isSubmitting || !newContractName || !newContractNumber}
+              disabled={isSubmitting || isPricingDialogOpen || !newContractName || !newContractNumber}
             >
               {isSubmitting ? (
                 <>
@@ -2970,11 +3013,10 @@ const [startDateWorkload, setStartDateWorkload] = useState<{ loading: boolean; c
               )}
             </Button>
           </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      </FloatingWindow>
 
       {/* Dialog pentru editarea unui contract */}
-      <Dialog
+      <FloatingWindow
         open={isEditDialogOpen}
         onOpenChange={(open) => {
           if (!open) {
@@ -2983,11 +3025,12 @@ const [startDateWorkload, setStartDateWorkload] = useState<{ loading: boolean; c
             setIsEditDialogOpen(open)
           }
         }}
+        title="Editează Contract"
+        className="w-[calc(100%-2rem)] max-w-[900px] max-h-[90vh] overflow-y-auto"
+        unsaved={hasContractChanges}
+        saving={isSubmitting}
       >
-        <DialogContent className="w-[calc(100%-2rem)] max-w-[900px] max-h-[90vh] overflow-y-auto">
-          <DialogHeader>
-            <DialogTitle>Editează Contract</DialogTitle>
-          </DialogHeader>
+          {pricingWindow}
           <div className="grid gap-4 py-4">
             <Alert className={isContractSuspended(selectedContract) ? "border-red-300 bg-red-50" : "border-green-300 bg-green-50"}>
               {isContractSuspended(selectedContract) ? (
@@ -3369,7 +3412,7 @@ const [startDateWorkload, setStartDateWorkload] = useState<{ loading: boolean; c
             </Button>
             <Button
               onClick={handleEditContract}
-              disabled={isSubmitting || !newContractName || !newContractNumber}
+              disabled={isSubmitting || isPricingDialogOpen || !newContractName || !newContractNumber}
             >
               {isSubmitting ? (
                 <>
@@ -3381,8 +3424,7 @@ const [startDateWorkload, setStartDateWorkload] = useState<{ loading: boolean; c
             </Button>
             </div>
           </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      </FloatingWindow>
 
       <AlertDialog open={isStatusDialogOpen} onOpenChange={setIsStatusDialogOpen}>
         <AlertDialogContent>
@@ -3466,16 +3508,6 @@ const [startDateWorkload, setStartDateWorkload] = useState<{ loading: boolean; c
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-
-      {/* Dialog pentru prețuri */}
-      <ContractPricingDialog
-        open={isPricingDialogOpen}
-        onOpenChange={setIsPricingDialogOpen}
-        pricing={newContractPricing}
-        onSave={setNewContractPricing}
-        customFields={newContractPricingCustomFields}
-        onCustomFieldsChange={setNewContractPricingCustomFields}
-      />
     </DashboardShell>
     </TooltipProvider>
   )

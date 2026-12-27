@@ -1,7 +1,8 @@
 "use client"
 
 import { useState, useEffect } from "react"
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from "@/components/ui/dialog"
+import { DialogFooter } from "@/components/ui/dialog"
+import { FloatingWindow } from "@/components/ui/floating-window"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -180,84 +181,138 @@ export function ContractPricingDialog({ open, onOpenChange, pricing, onSave, cus
 
   return (
     <>
-      <Dialog open={open} onOpenChange={(open) => {
-        if (!open) {
-          handleCloseAttempt()
-        } else {
-          onOpenChange(open)
-        }
-      }}>
-        <DialogContent className="w-[calc(100%-2rem)] max-w-[500px] max-h-[90vh] overflow-y-auto">
-          <DialogHeader>
-            <DialogTitle>Prețuri Contract</DialogTitle>
-            <DialogDescription>
-              Setați prețurile pentru fiecare tip de serviciu.
-            </DialogDescription>
-          </DialogHeader>
+      <FloatingWindow
+        open={open}
+        onOpenChange={(open) => {
+          if (!open) {
+            handleCloseAttempt()
+          } else {
+            onOpenChange(open)
+          }
+        }}
+        title="Prețuri Contract"
+        description="Setați prețurile pentru fiecare tip de serviciu."
+        className="w-[calc(100%-2rem)] max-w-[500px] max-h-[90vh] overflow-y-auto"
+        unsaved={hasUnsavedChanges()}
+      >
 
-          <div className="space-y-4 py-4">
-            <DynamicDialogFields
-              targetId="dialogs.contract.pricing"
-              values={localCustomFields}
-              onChange={(fieldKey, value) => {
-                setLocalCustomFields((prev) => ({
-                  ...prev,
-                  [fieldKey]: value,
-                }))
-              }}
-              onSettingSelected={(_fieldKey, setting, parentName) => {
-                // Când selectăm o opțiune din dropdown-ul legat din setări,
-                // dacă numele părintelui coincide cu un tip de serviciu,
-                // actualizăm prețul acelui serviciu cu numericValue (dacă există)
-                if (!setting) return
-                const serviceName = resolveServiceNameFromSelection(parentName, String(setting.name || ""))
-            const price =
-              setting.numericValue ??
-              (typeof setting.value === "number" ? setting.value : undefined) ??
-              (typeof setting.defaultValue === "number" ? setting.defaultValue : undefined) ??
-              0
-                const key = serviceName || String(setting.name || "")
-                setLocalPricing((prev) => ({
-                  ...prev,
-                  [key]: String(price),
-                }))
-            // Dacă era marcat ca șters, îl reactivăm
-            setRemovedKeys((prev) => {
-              const next = new Set(prev)
-              next.delete(key)
-              return next
-            })
-              }}
-              enableNumericEdit={false}
-              filterChild={(child, parentName) => {
-                const key = resolveServiceNameFromSelection(parentName, String(child.name || "")) || String(child.name || "")
-                const hasLocal = (localPricing as any)?.[key] !== undefined && String((localPricing as any)?.[key] ?? "").length > 0
-                const hasInitial = (pricing as any)?.[key] !== undefined && String((pricing as any)?.[key] ?? "").length > 0
-                return !(hasLocal || hasInitial)
-              }}
-              hideNumericDisplay
-            />
+        <div className="space-y-4 py-4">
+          <DynamicDialogFields
+            targetId="dialogs.contract.pricing"
+            values={localCustomFields}
+            onChange={(fieldKey, value) => {
+              setLocalCustomFields((prev) => ({
+                ...prev,
+                [fieldKey]: value,
+              }))
+            }}
+            onSettingSelected={(_fieldKey, setting, parentName) => {
+              // Când selectăm o opțiune din dropdown-ul legat din setări,
+              // dacă numele părintelui coincide cu un tip de serviciu,
+              // actualizăm prețul acelui serviciu cu numericValue (dacă există)
+              if (!setting) return
+              const serviceName = resolveServiceNameFromSelection(parentName, String(setting.name || ""))
+          const price =
+            setting.numericValue ??
+            (typeof setting.value === "number" ? setting.value : undefined) ??
+            (typeof setting.defaultValue === "number" ? setting.defaultValue : undefined) ??
+            0
+              const key = serviceName || String(setting.name || "")
+              setLocalPricing((prev) => ({
+                ...prev,
+                [key]: String(price),
+              }))
+          // Dacă era marcat ca șters, îl reactivăm
+          setRemovedKeys((prev) => {
+            const next = new Set(prev)
+            next.delete(key)
+            return next
+          })
+            }}
+            enableNumericEdit={false}
+            filterChild={(child, parentName) => {
+              const key = resolveServiceNameFromSelection(parentName, String(child.name || "")) || String(child.name || "")
+              const hasLocal = (localPricing as any)?.[key] !== undefined && String((localPricing as any)?.[key] ?? "").length > 0
+              const hasInitial = (pricing as any)?.[key] !== undefined && String((pricing as any)?.[key] ?? "").length > 0
+              return !(hasLocal || hasInitial)
+            }}
+            hideNumericDisplay
+          />
 
-            {(() => {
-              // Now show the full list of price inputs (custom-added first, then known service types not duplicated)
-              const knownNames = (serviceTypes || []).map((s: any) => String(s.name || ""))
-              const otherKeys = Object.keys(localPricing || {}).filter((k) => !knownNames.includes(k))
-              return (
-                <>
-                  {otherKeys.length > 0 && (
+          {(() => {
+            // Now show the full list of price inputs (custom-added first, then known service types not duplicated)
+            const knownNames = (serviceTypes || []).map((s: any) => String(s.name || ""))
+            const otherKeys = Object.keys(localPricing || {}).filter((k) => !knownNames.includes(k))
+            return (
+              <>
+                {otherKeys.length > 0 && (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    {otherKeys.map((name) => (
+                      <div key={name} className="space-y-2">
+                        <Label className="flex items-center gap-2">
+                          <DollarSign className="h-4 w-4 text-muted-foreground" />
+                          {name}
+                        </Label>
+                        <div className="flex items-center gap-2">
+                          <Input
+                            type="text"
+                            inputMode="decimal"
+                            value={String((localPricing as any)?.[name] ?? "")}
+                            onChange={(e) => handlePriceChange(name, e.target.value)}
+                            placeholder="0.00"
+                            className="font-mono"
+                          />
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            title="Șterge prețul"
+                            onClick={() => {
+                              setLocalPricing((prev) => {
+                                const next = { ...prev }
+                                delete (next as any)[name]
+                                return next
+                              })
+                              setRemovedKeys((prev) => new Set(prev).add(name))
+                            }}
+                          >
+                            <X className="h-4 w-4" />
+                          </Button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {serviceTypes && serviceTypes.length > 0 && (
+                  <>
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                      {otherKeys.map((name) => (
-                        <div key={name} className="space-y-2">
-                          <Label className="flex items-center gap-2">
+                      {serviceTypes.map((service) => (
+                        <div key={service.id} className="space-y-2">
+                          <Label htmlFor={`price-${service.id}`} className="flex items-center gap-2">
                             <DollarSign className="h-4 w-4 text-muted-foreground" />
-                            {name}
+                            {service.name}
                           </Label>
                           <div className="flex items-center gap-2">
                             <Input
+                              id={`price-${service.id}`}
                               type="text"
                               inputMode="decimal"
-                              value={String((localPricing as any)?.[name] ?? "")}
-                              onChange={(e) => handlePriceChange(name, e.target.value)}
+                              value={
+                                localPricing[service.name] === undefined
+                                  ? (pricing?.[service.name] !== undefined ? String(pricing[service.name]) : "")
+                                  : String(localPricing[service.name] ?? "")
+                              }
+                              onChange={(e) => {
+                                if (removedKeys.has(service.name)) {
+                                  setRemovedKeys((prev) => {
+                                    const next = new Set(prev)
+                                    next.delete(service.name)
+                                    return next
+                                  })
+                                }
+                                handlePriceChange(service.name, e.target.value)
+                              }}
                               placeholder="0.00"
                               className="font-mono"
                             />
@@ -269,10 +324,10 @@ export function ContractPricingDialog({ open, onOpenChange, pricing, onSave, cus
                               onClick={() => {
                                 setLocalPricing((prev) => {
                                   const next = { ...prev }
-                                  delete (next as any)[name]
+                                  delete (next as any)[service.name]
                                   return next
                                 })
-                                setRemovedKeys((prev) => new Set(prev).add(name))
+                                setRemovedKeys((prev) => new Set(prev).add(service.name))
                               }}
                             >
                               <X className="h-4 w-4" />
@@ -281,101 +336,46 @@ export function ContractPricingDialog({ open, onOpenChange, pricing, onSave, cus
                         </div>
                       ))}
                     </div>
-                  )}
 
-                  {serviceTypes && serviceTypes.length > 0 && (
-                    <>
-                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                        {serviceTypes.map((service) => (
-                          <div key={service.id} className="space-y-2">
-                            <Label htmlFor={`price-${service.id}`} className="flex items-center gap-2">
-                              <DollarSign className="h-4 w-4 text-muted-foreground" />
-                              {service.name}
-                            </Label>
-                            <div className="flex items-center gap-2">
-                              <Input
-                                id={`price-${service.id}`}
-                                type="text"
-                                inputMode="decimal"
-                                value={
-                                  localPricing[service.name] === undefined
-                                    ? (pricing?.[service.name] !== undefined ? String(pricing[service.name]) : "")
-                                    : String(localPricing[service.name] ?? "")
-                                }
-                                onChange={(e) => {
-                                  if (removedKeys.has(service.name)) {
-                                    setRemovedKeys((prev) => {
-                                      const next = new Set(prev)
-                                      next.delete(service.name)
-                                      return next
-                                    })
-                                  }
-                                  handlePriceChange(service.name, e.target.value)
-                                }}
-                                placeholder="0.00"
-                                className="font-mono"
-                              />
-                              <Button
-                                type="button"
-                                variant="ghost"
-                                size="icon"
-                                title="Șterge prețul"
-                                onClick={() => {
-                                  setLocalPricing((prev) => {
-                                    const next = { ...prev }
-                                    delete (next as any)[service.name]
-                                    return next
-                                  })
-                                  setRemovedKeys((prev) => new Set(prev).add(service.name))
-                                }}
-                              >
-                                <X className="h-4 w-4" />
-                              </Button>
-                            </div>
-                          </div>
-                        ))}
-                      </div>
+                    <div className="pt-4 border-t">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={handleReset}
+                        className="w-full"
+                      >
+                        <RotateCcw className="h-4 w-4 mr-2" />
+                        Resetează la prețurile de contract (0)
+                      </Button>
+                      <p className="text-xs text-muted-foreground mt-2 text-center">
+                        Resetarea va seta toate prețurile la 0
+                      </p>
+                    </div>
+                  </>
+                )}
+              </>
+            )
+          })()}
+        </div>
 
-                      <div className="pt-4 border-t">
-                        <Button
-                          type="button"
-                          variant="outline"
-                          onClick={handleReset}
-                          className="w-full"
-                        >
-                          <RotateCcw className="h-4 w-4 mr-2" />
-                          Resetează la prețurile de contract (0)
-                        </Button>
-                        <p className="text-xs text-muted-foreground mt-2 text-center">
-                          Resetarea va seta toate prețurile la 0
-                        </p>
-                      </div>
-                    </>
-                  )}
-                </>
-              )
-            })()}
-          </div>
-
-          <DialogFooter className="flex-col gap-2 sm:flex-row">
-            <Button
-              type="button"
-              variant="outline"
-              onClick={handleCloseAttempt}
-              className="w-full sm:w-auto"
-            >
-              Anulează
-            </Button>
-            <Button
-              type="button"
-              onClick={handleSave}
-              className="w-full sm:w-auto"
-            >
-              Adauga pretul
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+        <DialogFooter className="flex-col gap-2 sm:flex-row">
+          <Button
+            type="button"
+            variant="outline"
+            onClick={handleCloseAttempt}
+            className="w-full sm:w-auto"
+          >
+            Anulează
+          </Button>
+          <Button
+            type="button"
+            onClick={handleSave}
+            className="w-full sm:w-auto"
+          >
+            Adauga pretul
+          </Button>
+        </DialogFooter>
+      </FloatingWindow>
 
       {/* Alert Dialog pentru confirmarea închiderii */}
       <AlertDialog open={showCloseAlert} onOpenChange={setShowCloseAlert}>
