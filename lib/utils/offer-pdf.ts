@@ -148,7 +148,7 @@ function drawStandardFooter(doc: jsPDF, margin: number, width: number, pageHeigh
     "NRG Access Systems SRL",
     "Rezervelor Nr 70,",
     "Chiajna, Ilfov",
-    "C.I.F. RO34722913",
+    "C.I.F. RO34272913",
   ]
   const footerMid = [
     "Telefon: +40 371 49 44 99",
@@ -221,7 +221,7 @@ async function generatePricingDocumentPdf(input: OfferPdfInput): Promise<Blob> {
   doc.setFont("NotoSans", "normal")
   const prestLeftLines = [
     normalizeForPdf(l.name || input.fromCompany || "NRG Access Systems SRL"),
-    normalizeForPdf(l.cui || "RO34722913"),
+    normalizeForPdf(l.cui || "RO34272913"),
     normalizeForPdf(l.address || "Rezervelor 70, Chiajna, Ilfov"),
   ]
   prestLeftLines.forEach((t, i) => doc.text(t, M, y + 6 + i*5))
@@ -499,7 +499,7 @@ async function generateDevizDocumentPdf(input: OfferPdfInput): Promise<Blob> {
   doc.setFont("NotoSans", "normal")
   const prestatorLines = [
     normalizeForPdf(prestator.name || input.fromCompany || "NRG Access Systems SRL"),
-    normalizeForPdf(prestator.cui || prestator.reg || "RO34722913"),
+    normalizeForPdf(prestator.cui || prestator.reg || "RO34272913"),
     normalizeForPdf(prestator.address || "Rezervelor 70, Chiajna, Ilfov"),
   ]
   const beneficiarName = normalizeForPdf(beneficiar.name || input.client || "-")

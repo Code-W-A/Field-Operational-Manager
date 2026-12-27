@@ -99,7 +99,7 @@ export function drawFooter(doc: jsPDF): void {
   doc.text("Website: www.nrg-acces.ro", footerColX[1], footerY + 7)
 
   // Coloana dreapta - banking
-  doc.text("IBAN: RO79BTRL00000000000000", footerColX[2], footerY)
+  doc.text("IBAN: RO79BTRLRONCRT0294594801", footerColX[2], footerY)
   doc.text("Banca Transilvania Sucursala Aviației", footerColX[2], footerY + 3.5)
 }
 
