@@ -17,6 +17,7 @@ const nextConfig = {
     "/api/remote-signatures{,/*}": ["./public/fonts/NotoSans-Regular.ttf", "./public/fonts/NotoSans-Bold.ttf", "./public/nrglogo.png"],
     "/api/technician/*": ["./public/fonts/NotoSans-Regular.ttf", "./public/fonts/NotoSans-Bold.ttf", "./public/nrglogo.png"],
     "/api/mobile/*": ["./public/fonts/NotoSans-Regular.ttf", "./public/fonts/NotoSans-Bold.ttf", "./public/nrglogo.png"],
+    "/api/offer/*": ["./public/fonts/NotoSans-Regular.ttf", "./public/fonts/NotoSans-Bold.ttf", "./public/nrglogo.png"],
     "/api/lucrari/*/installation": ["./public/fonts/NotoSans-Regular.ttf", "./public/fonts/NotoSans-Bold.ttf", "./public/nrglogo.png"],
   },
   // Configurație pentru funcții native (cameră, locație)

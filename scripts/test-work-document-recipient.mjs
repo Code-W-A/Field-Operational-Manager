@@ -148,6 +148,8 @@ if (process.argv.includes('--serve')) {
             assert.equal(content.heading, expectedSubject)
             assert.equal(content.intro, `În vederea finalizării tichetului${label ? ` ${label}` : ''} am constatat că sunt necesare următoarele echipamente și servicii:`)
             assert.equal(content.injected, false)
+            assert.ok(email.body.html.includes('Livrare: 30 zile'), 'the terms are in the e-mail too')
+            assert.ok(!email.body.html.includes('Informații suplimentare'), 'nothing typed, nothing shown')
           }
           assert.equal(state.generatedInputs.at(-1).beneficiar.cui, 'RO-HISTORIC', 'Resending a legacy version must not replace its identity with live data')
           if (kind === 'offer') assert.equal(state.generatedInputs.at(-1).preparedBy, 'Test')

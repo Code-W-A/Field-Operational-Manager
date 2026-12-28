@@ -88,6 +88,7 @@ function serializeResponse(value: unknown) {
     status,
     at: serializeDateValue(item.at),
     reason: normalizeString(item.reason) || undefined,
+    additionalInfo: normalizeString(item.additionalInfo) || undefined,
     verifiedEmail: normalizeString(item.verifiedEmail) || undefined,
   }
 }

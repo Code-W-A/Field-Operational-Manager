@@ -28,9 +28,9 @@ import {
   offerPdfVersionFileName,
 } from "@/lib/work-documents/offer-pdf-input"
 import { loadWorkDocumentRecipient } from "@/lib/work-documents/recipient"
-import { buildOfferEmailContent } from "@/lib/work-documents/offer-email-content"
+import { buildOfferEmailContent, offerConditionsHtml } from "@/lib/work-documents/offer-email-content"
 import { validateTicketOfferForSend } from "@/lib/work-documents/ticket-offer-validation"
-import { parseCrmOfferConditions } from "@/lib/crm/offer-conditions"
+import { readOfferTerms } from "@/lib/crm/offer-conditions"
 import { loadDocumentClientSnapshot } from "@/lib/work-documents/load-document-client"
 import type { DocumentClientSnapshot } from "@/lib/work-documents/document-client-snapshot"
 import { DEFAULT_OFFER_VAT_PERCENT, getDefaultOfferVatPercent } from "@/lib/settings/offer-vat"
@@ -65,12 +65,13 @@ interface OfferContent {
   termsPayment: string
   termsDelivery: string
   termsInstallation: string
+  termsAdditional: string
   adjustmentInput: string
   emailAttachments: OfferEmailAttachment[]
 }
 
 /** The terms are read back without the spaces typed around them. */
-const sameTerms = (a: unknown, b: unknown) => sameContent(parseCrmOfferConditions(a), parseCrmOfferConditions(b))
+const sameTerms = (a: unknown, b: unknown) => sameContent(readOfferTerms(a), readOfferTerms(b))
 
 export function OfferEditorDialog({ lucrareId, open, onOpenChange, initialProducts = [], presetLocationLabel }: OfferEditorDialogProps) {
   const { userData } = useAuth()
@@ -80,10 +81,12 @@ export function OfferEditorDialog({ lucrareId, open, onOpenChange, initialProduc
     termsPayment: "",
     termsDelivery: "",
     termsInstallation: "",
+    termsAdditional: "",
     adjustmentInput: "",
     emailAttachments: [],
   })
-  const { products, termsPayment, termsDelivery, termsInstallation, adjustmentInput, emailAttachments } = draft.content
+  const { products, termsPayment, termsDelivery, termsInstallation, termsAdditional, adjustmentInput, emailAttachments } = draft.content
+  const conditions = buildPricingConditions(termsPayment, termsDelivery, termsInstallation, termsAdditional)
   const adjustmentPercent = discountPercent(adjustmentInput)
   const [attachmentsBusy, setAttachmentsBusy] = useState(false)
   const [saving, setSaving] = useState(false)
@@ -140,12 +143,13 @@ export function OfferEditorDialog({ lucrareId, open, onOpenChange, initialProduc
       const savedVersions: OfferVersion[] = (current?.offerVersions || [])
         .map((version: OfferVersion) => ({ ...version, products: editorProducts(version.products) }))
       const last = savedVersions[savedVersions.length - 1]
-      const terms = parseCrmOfferConditions(current?.conditiiOferta)
+      const terms = readOfferTerms(current?.conditiiOferta)
       const found = draft.read({
         products: editorProducts(current?.products),
         termsPayment: terms.payment,
         termsDelivery: terms.delivery,
         termsInstallation: terms.installation,
+        termsAdditional: terms.additional,
         adjustmentInput: typeof last?.adjustmentInput === "string" ? last.adjustmentInput : String(Number(current?.offerAdjustmentPercent) || 0),
         emailAttachments: current?.emailAttachments || last?.emailAttachments || [],
       }, savedVersions.length)
@@ -220,7 +224,6 @@ export function OfferEditorDialog({ lucrareId, open, onOpenChange, initialProduc
       setSaving(true)
       const last = versions[versions.length - 1]
       const versionTotal = total * (1 - adjustmentPercent / 100)
-      const conditiiOferta = buildPricingConditions(termsPayment, termsDelivery, termsInstallation)
       const changed = hasUnsavedOfferChanges || (last?.total ?? 0) !== versionTotal
         || last?.vatPercent !== vatPercent || last?.adjustmentPercent !== adjustmentPercent
         || (last?.adjustmentInput !== undefined && last.adjustmentInput !== adjustmentInput)
@@ -248,7 +251,7 @@ export function OfferEditorDialog({ lucrareId, open, onOpenChange, initialProduc
         vatPercent: Number(vatPercent) || 0,
         adjustmentPercent,
         adjustmentInput,
-        conditions: conditiiOferta,
+        conditions,
       }
       const existing = (current as any)?.offerVersions || []
       const newVersions = [...existing, version]
@@ -260,7 +263,7 @@ export function OfferEditorDialog({ lucrareId, open, onOpenChange, initialProduc
         offerVAT: Number(vatPercent) || 0,
         offerAdjustmentPercent: adjustmentPercent,
         offerVersions: arrayUnion(version) as any,
-        conditiiOferta: conditiiOferta as any,
+        conditiiOferta: conditions as any,
       } as any)
       draft.store({ ...draft.content, products: savedProducts }, newVersions.length)
       setVersions(newVersions)
@@ -304,14 +307,14 @@ export function OfferEditorDialog({ lucrareId, open, onOpenChange, initialProduc
   const unread = loading || !draft.ready
   const locked = unread || saving || (!canEditOffer && !editingNewVersion)
   const sendFieldErrors = validateTicketOfferForSend({
-    products, conditions: buildPricingConditions(termsPayment, termsDelivery, termsInstallation),
+    products, conditions,
     vat: vatPercent, adjustmentPercent: adjustmentInput,
   })
   const hasSendErrors = Object.keys(sendFieldErrors).length > 0
   const savedOffer = versions[versions.length - 1]
   const hasUnsavedOfferChanges = !sameContent(emailAttachments, savedOffer?.emailAttachments || []) || !!savedOffer && (
     !sameContent(products, savedOffer.products)
-    || !sameTerms(buildPricingConditions(termsPayment, termsDelivery, termsInstallation), savedOffer.conditions || currentWork?.conditiiOferta)
+    || !sameTerms(conditions, savedOffer.conditions || currentWork?.conditiiOferta)
     || vatPercent !== (savedOffer.vatPercent ?? vatPercent)
     || Number(adjustmentInput.replace(',', '.')) !== (savedOffer.adjustmentPercent ?? currentWork?.offerAdjustmentPercent ?? 0)
   )
@@ -354,6 +357,8 @@ export function OfferEditorDialog({ lucrareId, open, onOpenChange, initialProduc
         clientSnapshot,
         fallbackWork: currentWork,
         products,
+        // As on the screen: the ticket has only the terms of the last saved version.
+        conditions,
         vatPercent,
         adjustmentPercent,
         preparedByFallback: userData?.displayName || userData?.email || undefined,
@@ -442,7 +447,7 @@ export function OfferEditorDialog({ lucrareId, open, onOpenChange, initialProduc
         total: typeof lastVersion?.total === 'number' ? lastVersion.total : computedTotal,
         vat: Number(vatPercent) || 0,
         adjustmentPercent: Number(adjustmentInput.replace(',', '.')),
-        conditions: buildPricingConditions(termsPayment, termsDelivery, termsInstallation),
+        conditions,
         emailAttachments,
         savedAt: String(lastVersion?.savedAt || new Date().toISOString()),
       }
@@ -458,7 +463,7 @@ export function OfferEditorDialog({ lucrareId, open, onOpenChange, initialProduc
         const error = await tokenResp.json().catch(() => ({}))
         throw new Error(error.error || 'Nu s-a putut genera link-ul de ofertă')
       }
-      const { acceptUrl, rejectUrl } = await tokenResp.json()
+      const { acceptUrl, rejectUrl, reportUrl } = await tokenResp.json()
 
       setLastEmailDebug({
         at: new Date().toISOString(),
@@ -489,7 +494,7 @@ export function OfferEditorDialog({ lucrareId, open, onOpenChange, initialProduc
       toast({ title: 'Se trimite ofertă', description: `Către: ${recipient}` })
   
       // construiește tabelul cu produse
-      const { subject, headingHtml, introductionHtml } = buildOfferEmailContent(freshWork)
+      const { subject, headingHtml, introductionHtml } = buildOfferEmailContent(freshWork, reportUrl)
       const rows = (products || []).map((p: any) => `
         <tr>
           <td style="padding:6px;border:1px solid #e5e7eb">${p.name || ''}</td>
@@ -528,6 +533,8 @@ export function OfferEditorDialog({ lucrareId, open, onOpenChange, initialProduc
               </tr>
             </tfoot>
           </table>
+
+          ${offerConditionsHtml(conditions)}
 
           <p style="margin:12px 0 6px;color:#0b1220">Vă rugăm să ne transmiteți poziția dvs. față de oferta de mai sus prin apăsarea butonului „acceptă/refuză”.</p>
 
@@ -587,6 +594,7 @@ export function OfferEditorDialog({ lucrareId, open, onOpenChange, initialProduc
             clientSnapshot,
             fallbackWork: currentWork,
             products: currentProducts,
+            conditions,
             vatPercent,
             adjustmentPercent,
             preparedByFallback: userData?.displayName || userData?.email || undefined,
@@ -753,6 +761,18 @@ export function OfferEditorDialog({ lucrareId, open, onOpenChange, initialProduc
             )}
           </div>
         ))}
+        <div>
+          <label htmlFor="offer-additional-info" className="block text-xs text-muted-foreground mb-1">Informații suplimentare (opțional)</label>
+          <textarea
+            id="offer-additional-info"
+            rows={3}
+            value={termsAdditional}
+            onChange={(e) => draft.edit({ termsAdditional: e.target.value })}
+            className="w-full border rounded px-2 py-1 text-sm"
+            disabled={locked}
+            placeholder="Apar în PDF și în email, la termeni și condiții"
+          />
+        </div>
       </div>
 
       <DocumentTotals

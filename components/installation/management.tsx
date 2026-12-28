@@ -12,6 +12,7 @@ import { editorProducts } from "@/lib/work-documents/shared";
 import { OfferEditorDialog } from "@/app/dashboard/lucrari/[id]/offer-editor-dialog";
 import { DevizEditorDialog } from "@/app/dashboard/lucrari/[id]/deviz-editor-dialog";
 import { DocumentUpload } from "@/components/document-upload";
+import { ClientInfoText } from "@/components/offer/client-info-field";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
@@ -208,6 +209,7 @@ export function InstallationManagement({
         {work.offerResponse?.reason && (
           <p className="text-sm">Răspuns client: {work.offerResponse.reason}</p>
         )}
+        <ClientInfoText value={work.offerResponse?.additionalInfo} />
       </div>
     </section>
   ) : null;

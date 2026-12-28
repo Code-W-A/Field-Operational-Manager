@@ -1,6 +1,7 @@
 "use client"
 
 import { toDateSafe } from "@/lib/utils/time-format"
+import { ADDITIONAL_INFO_LABEL } from "@/lib/crm/offer-conditions"
 import { resolveLocationWithinClient, ticketContactOptions } from "@/firebase-functions/src/client-ticket-sync"
 import type { ReportProduct } from "@/packages/fom-domain/validation"
 
@@ -57,8 +58,14 @@ export function resolveRecipientEmailForLocation(client: any, work: any): string
   return null
 }
 
-export function buildPricingConditions(payment: string, delivery: string, installation: string): string[] {
-  return [`Plata: ${payment}`, `Livrare: ${delivery}`, `Instalare: ${installation}`]
+/** The rows printed under „Termeni și condiții”. The free text is optional: without it, there is no row for it. */
+export function buildPricingConditions(payment: string, delivery: string, installation: string, additional = ""): string[] {
+  return [
+    `Plata: ${payment}`,
+    `Livrare: ${delivery}`,
+    `Instalare: ${installation}`,
+    ...(additional.trim() ? [`${ADDITIONAL_INFO_LABEL}: ${additional.trim()}`] : []),
+  ]
 }
 
 /** The discount as it is typed: without a number, there is none. */

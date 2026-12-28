@@ -1,6 +1,7 @@
 import { jsPDF } from "jspdf"
 import { ensurePdfFont } from "@/lib/pdf/font-loader"
 import { formatUiDate } from "@/lib/utils/time-format"
+import { CLIENT_INFO_LABEL } from "@/lib/offer/client-info"
 
 export interface OfferItem {
   name: string
@@ -44,6 +45,7 @@ export interface OfferResponseProof {
   actedAt: string | Date
   verifiedEmail: string
   reason?: string
+  additionalInfo?: string
 }
 
 // Normalize keeping diacritics; fix common cedilla/comma confusions and enforce NFC
@@ -105,14 +107,20 @@ function drawResponseProof(doc: jsPDF, input: OfferPdfInput, x: number, y: numbe
   const reason = input.responseProof.reason ? normalizeForPdf(`Motiv refuz: ${input.responseProof.reason}`) : ""
   const proofLines = doc.splitTextToSize(proofText, width - 8)
   const reasonLines = reason ? doc.splitTextToSize(reason, width - 8) : []
+  // On one paragraph, so that many short rows cannot push the frame out of the page.
+  const info = String(input.responseProof.additionalInfo || "").trim().replace(/\s*\n\s*/g, "; ")
+  const infoLines = info ? doc.splitTextToSize(normalizeForPdf(`${CLIENT_INFO_LABEL}: ${info}`), width - 8) : []
   const blockHeight = 10 + proofLines.length * 5 + (reasonLines.length ? 3 + reasonLines.length * 5 : 0)
-  const maxY = pageHeight - 34
+    + (infoLines.length ? 3 + infoLines.length * 5 : 0)
+  // The line „Întocmit de” sits right above the footer: the frame, with its gap, ends before it.
+  const gap = 8
+  const maxY = pageHeight - 36
 
-  if (y + blockHeight > maxY) {
+  if (y + gap + blockHeight > maxY) {
     doc.addPage()
     y = 12
   } else {
-    y += 8
+    y += gap
   }
 
   doc.setDrawColor(22, 163, 74).setLineWidth(0.4)
@@ -129,6 +137,12 @@ function drawResponseProof(doc: jsPDF, input: OfferPdfInput, x: number, y: numbe
     doc.setTextColor(127, 29, 29)
     doc.text(reasonLines, x + 4, yy)
     yy += reasonLines.length * 5
+  }
+  if (infoLines.length) {
+    yy += 3
+    doc.setTextColor(20, 83, 45)
+    doc.text(infoLines, x + 4, yy)
+    yy += infoLines.length * 5
   }
   doc.setTextColor(0)
   return y + blockHeight

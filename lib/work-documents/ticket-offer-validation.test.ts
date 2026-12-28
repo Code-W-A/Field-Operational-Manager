@@ -39,11 +39,11 @@ test("all terms and every product field are mandatory; explicit zero price/disco
   assert.ok(Object.keys(validateTicketOfferForSend(undefined)).length)
 })
 
-const state = { snapshot: null as any, writes: 0, mails: 0, events: 0 }
+const state = { snapshot: null as any, writes: 0, mails: 0, events: 0, work: {} as any }
 ;(globalThis as any).__ticketOfferValidation = state
 const adapters: Record<string, string> = {
   "@/lib/firebase/admin": `export const adminApp = {}; export const adminDb = { collection() { return { doc() { return {
-    async get() { return { exists: true, data: () => ({ offerActionSnapshot: globalThis.__ticketOfferValidation.snapshot }) } },
+    async get() { return { exists: true, data: () => ({ offerActionSnapshot: globalThis.__ticketOfferValidation.snapshot, ...globalThis.__ticketOfferValidation.work }) } },
     async update(patch) { globalThis.__ticketOfferValidation.writes++; globalThis.__ticketOfferValidation.snapshot = patch.offerActionSnapshot },
     async set() { globalThis.__ticketOfferValidation.writes++ }
   } } } } };`,
@@ -91,4 +91,22 @@ test("real token and email routes reject incomplete offers before writes, loggin
   assert.equal((await invite.POST(request({ lucrareId: "ticket", type: "OFFER", to: ["test@example.test"], attachments: [{ filename: "oferta.pdf", content: Buffer.from("%PDF-1.4 simulated").toString("base64") }] }))).status, 200)
   assert.equal(state.mails, 1)
   assert.equal((await invite.POST(request({ type: "DEVIZ", to: ["test@example.test"] }))).status, 200)
+})
+
+test("the link to the report is given only when the ticket has one", async () => {
+  const mint = await loadRoute("app/api/offer/route.ts")
+  const mintedFor = async (work: any) => {
+    state.work = work
+    return (await mint.POST(request({ lucrareId: "ticket", snapshot: complete() }))).json()
+  }
+  const minted = await mintedFor({ raportGenerat: true })
+  // Without a host in the simulated request, the links have no site address.
+  const report = new URL(minted.reportUrl, "https://fom.test")
+  assert.equal(report.pathname, "/api/offer/report")
+  assert.equal(report.searchParams.get("lucrareId"), "ticket")
+  assert.equal(report.searchParams.get("t"), minted.token)
+  assert.equal(minted.reportUrl.split("/api/")[0], minted.acceptUrl.split("/offer/")[0])
+  for (const work of [{}, { raportGenerat: false }, { raportGenerat: true, tipLucrare: "Instalare", installation: { schemaVersion: 1 } }])
+    assert.equal((await mintedFor(work)).reportUrl, null)
+  state.work = {}
 })

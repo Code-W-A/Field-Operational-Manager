@@ -6,6 +6,7 @@ import { NextResponse, type NextRequest } from "next/server"
 import { adminDb } from "@/lib/firebase/admin"
 import { logOfferEvent } from "@/lib/offer/offer-events.server"
 import { logOfferPortalEvent } from "@/lib/offer/portal-audit"
+import { canResendReport } from "@/lib/work-documents/report-resend"
 import { validateTicketOfferForSend } from "@/lib/work-documents/ticket-offer-validation"
 
 function toDate(value: any): Date | null {
@@ -214,7 +215,12 @@ export async function POST(req: NextRequest) {
     const acceptUrl = `${base}/offer/${encodeURIComponent(lucrareId)}?t=${encodeURIComponent(token)}&action=accept`
     const rejectUrl = `${base}/offer/${encodeURIComponent(lucrareId)}?t=${encodeURIComponent(token)}&action=reject`
 
-    return NextResponse.json({ token, acceptUrl, rejectUrl, expiresAt })
+    // Only for a ticket whose report exists; otherwise the e-mail shows the number of the ticket without a link.
+    const reportUrl = canResendReport(workSnap.data() || {})
+      ? `${base}/api/offer/report?lucrareId=${encodeURIComponent(lucrareId)}&t=${encodeURIComponent(token)}`
+      : null
+
+    return NextResponse.json({ token, acceptUrl, rejectUrl, reportUrl, expiresAt })
   } catch (e) {
     if (e instanceof RequireRoleError || e instanceof OfferAttachmentError) return NextResponse.json({ error: e.message }, { status: e.status })
     console.error("Mint offer token failed:", e)

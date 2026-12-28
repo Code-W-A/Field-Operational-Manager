@@ -2,6 +2,7 @@ import type { NextRequest } from "next/server"
 import { adminDb } from "@/lib/firebase/admin"
 import { sendInviteStyleEmail } from "@/lib/email/send-invite-style-email.server"
 import { logOfferEvent } from "@/lib/offer/offer-events.server"
+import { CLIENT_INFO_LABEL } from "@/lib/offer/client-info"
 
 export type OfferIssuer = { userId: string; email: string }
 
@@ -21,6 +22,8 @@ export type OfferAcceptanceNotification = {
   version?: string
   acceptedBy: string
   acceptedAt: string
+  /** What the client wrote when accepting. */
+  additionalInfo?: string
 }
 
 const text = (value: unknown) => (typeof value === "string" ? value.trim() : "")
@@ -124,6 +127,7 @@ export async function notifyOfferIssuerOfAcceptance(
       ...(total ? [total] : []),
       `Confirmat de: ${input.acceptedBy || "—"}`,
       `Data acceptării: ${date} (Europe/Bucharest)`,
+      ...(text(input.additionalInfo) ? [`${CLIENT_INFO_LABEL}: ${text(input.additionalInfo)}`] : []),
     ]
     const configuredBase =
       text(process.env.NEXT_PUBLIC_APP_URL) || "https://fom-nrg.vercel.app"
@@ -140,7 +144,7 @@ export async function notifyOfferIssuerOfAcceptance(
         /[\r\n]/g,
         " ",
       )
-    const html = `<div style="font-family:Arial,sans-serif;line-height:1.6">${lines.map((line) => `<p>${escapeHtml(line)}</p>`).join("")}<p><a href="${escapeHtml(url)}" style="display:inline-block;padding:10px 16px;border-radius:6px;background:#2563eb;color:#fff;text-decoration:none;font-weight:600">Deschide oferta în FOM</a></p></div>`
+    const html = `<div style="font-family:Arial,sans-serif;line-height:1.6">${lines.map((line) => `<p>${escapeHtml(line).replace(/\n/g, "<br/>")}</p>`).join("")}<p><a href="${escapeHtml(url)}" style="display:inline-block;padding:10px 16px;border-radius:6px;background:#2563eb;color:#fff;text-decoration:none;font-weight:600">Deschide oferta în FOM</a></p></div>`
     const sent = await sendInviteStyleEmail({
       to: [recipient.email],
       subject,

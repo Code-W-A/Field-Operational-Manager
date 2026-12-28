@@ -13,6 +13,7 @@ import { sendInviteStyleEmail } from "@/lib/email/send-invite-style-email.server
 import { normalizeOfferProducts } from "@/lib/crm/offer-products"
 import { validateCrmOfferForIssue } from "@/lib/crm/offer-validation"
 import type { CrmOfferSnapshot } from "@/lib/crm/types"
+import { offerConditionsHtml, offerConditionsText } from "@/lib/work-documents/offer-email-content"
 
 function escapeOfferHtml(value: string) {
   return value.replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]!)
@@ -50,6 +51,7 @@ function buildOfferEmailHtml(params: {
   total: number
   version: number
   validityText: string
+  conditions: string[]
 }) {
   return `
     <div style="font-family:Arial,sans-serif;line-height:1.6;color:#0b1220">
@@ -58,6 +60,7 @@ function buildOfferEmailHtml(params: {
       <p style="margin:0 0 10px;"><strong>Valabilitatea ofertei:</strong> ${escapeOfferHtml(params.validityText).replace(/\n/g, "<br/>")}</p>
       <p style="margin:0 0 12px;">Total ofertă (fără TVA): <strong>${params.total.toFixed(2)} lei</strong></p>
       <div style="white-space:pre-wrap;margin:0 0 14px;">${escapeOfferHtml(params.message)}</div>
+      ${offerConditionsHtml(params.conditions)}
       <table role="presentation" cellspacing="0" cellpadding="0" border="0">
         <tr>
           <td align="center" valign="middle" bgcolor="#16a34a" style="border-radius:6px;">
@@ -266,12 +269,13 @@ export async function POST(request: NextRequest) {
       total: snapshot.total,
       version,
       validityText: snapshot.validityText || "",
+      conditions: snapshot.conditions,
     })
 
     const { messageId } = await sendInviteStyleEmail({
       to: [recipientEmail],
       subject,
-      content: `${message}\n\nValabilitatea ofertei: ${snapshot.validityText}\n\nAccept: ${acceptUrl}\nRefuz: ${rejectUrl}`,
+      content: `${message}\n\nValabilitatea ofertei: ${snapshot.validityText}\n\n${offerConditionsText(snapshot.conditions)}\n\nAccept: ${acceptUrl}\nRefuz: ${rejectUrl}`,
       html,
       type: "OFFER",
       route: "/api/crm/offers/issue",

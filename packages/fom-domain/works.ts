@@ -110,6 +110,8 @@ export interface Lucrare<TTimestamp = unknown> {
   offerResponse?: {
     status: "accept" | "reject";
     reason?: string;
+    /** Written by the client when accepting, for example a purchase order number. */
+    additionalInfo?: string;
     at: any;
     by?: string;
     verifiedEmail?: string;
@@ -119,6 +121,7 @@ export interface Lucrare<TTimestamp = unknown> {
   offerResponsesHistory?: Array<{
     status: "accept" | "reject";
     reason?: string;
+    additionalInfo?: string;
     at: any;
     by?: string;
     verifiedEmail?: string;

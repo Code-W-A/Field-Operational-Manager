@@ -37,7 +37,8 @@ import { getCrmFileOpenUrl } from "@/lib/crm/file-preview"
 import { DEFAULT_OFFER_VAT_PERCENT, getDefaultOfferVatPercent } from "@/lib/settings/offer-vat"
 import { applyAdjustment, computeOfferSubtotal, parseAdjustmentPercent } from "@/lib/crm/offer-totals"
 import { validateCrmOfferForIssue, type OfferFieldErrors } from "@/lib/crm/offer-validation"
-import { parseCrmOfferConditions } from "@/lib/crm/offer-conditions"
+import { readOfferTerms } from "@/lib/crm/offer-conditions"
+import { ClientInfoText } from "@/components/offer/client-info-field"
 import type { CrmClient, CrmClientContact, CrmOffer } from "@/lib/crm/types"
 
 function createEmptyProduct(): ProductItem {
@@ -84,7 +85,7 @@ export default function OpportunityOffersPage() {
   const [optionalProducts, setOptionalProducts] = useState<ProductItem[]>([])
   const [vatPercent, setVatPercent] = useState(String(DEFAULT_OFFER_VAT_PERCENT))
   const [adjustmentPercent, setAdjustmentPercent] = useState("0")
-  const [commercialTerms, setCommercialTerms] = useState(() => parseCrmOfferConditions([]))
+  const [commercialTerms, setCommercialTerms] = useState(() => readOfferTerms([]))
   const { items: paymentTermOptions } = useTargetList("offer.paymentTermsOptions")
   const { items: deliveryTermOptions } = useTargetList("offer.deliveryTermsOptions")
   const { items: installationTermOptions } = useTargetList("offer.installationTermsOptions")
@@ -208,10 +209,9 @@ export default function OpportunityOffersPage() {
     )
   }
 
-  const buildConditions = () => [
-    ...buildPricingConditions(commercialTerms.payment.trim(), commercialTerms.delivery.trim(), commercialTerms.installation.trim()),
-    ...commercialTerms.additional.map((row) => row.trim()).filter(Boolean),
-  ]
+  const buildConditions = () => buildPricingConditions(
+    commercialTerms.payment.trim(), commercialTerms.delivery.trim(), commercialTerms.installation.trim(), commercialTerms.additional,
+  )
 
   const buildSnapshot = () => ({
     products: products.map((row) => ({
@@ -244,7 +244,7 @@ export default function OpportunityOffersPage() {
     setOptionalProducts([])
     setVatPercent(String(vat))
     setAdjustmentPercent("0")
-    setCommercialTerms(parseCrmOfferConditions([]))
+    setCommercialTerms(readOfferTerms([]))
     setComments("")
     setValidityText("")
     setSubject(`Ofertă ${opportunityName}`)
@@ -270,7 +270,7 @@ export default function OpportunityOffersPage() {
     )
     setOptionalProducts((snapshot.optionalProducts || []).map((row) => ({ ...row })) as ProductItem[])
     setAdjustmentPercent(snapshot.adjustmentPercent == null || !Number.isFinite(snapshot.adjustmentPercent) ? "" : String(snapshot.adjustmentPercent))
-    setCommercialTerms(parseCrmOfferConditions(snapshot.conditions))
+    setCommercialTerms(readOfferTerms(snapshot.conditions))
     setComments(snapshot.comments || "")
     setValidityText(snapshot.validityText || "")
     setFieldErrors({})
@@ -678,13 +678,12 @@ export default function OpportunityOffersPage() {
                   {fieldError(`snapshot.conditions.${key}`)}
                 </div>
               ))}
-              {commercialTerms.additional.length > 0 ? (
-                <div className="grid gap-2">
-                  <Label htmlFor="offer-additional-conditions">Alte condiții salvate (opțional)</Label>
-                  <Textarea id="offer-additional-conditions" value={commercialTerms.additional.join("\n")}
-                    onChange={(event) => setCommercialTerms((terms) => ({ ...terms, additional: event.target.value.split("\n") }))} />
-                </div>
-              ) : null}
+              <div className="grid gap-2">
+                <Label htmlFor="offer-additional-conditions">Informații suplimentare (opțional)</Label>
+                <Textarea id="offer-additional-conditions" value={commercialTerms.additional}
+                  onChange={(event) => setCommercialTerms((terms) => ({ ...terms, additional: event.target.value }))}
+                  placeholder="Apar în PDF și în email, la termeni și condiții" />
+              </div>
               {fieldError("snapshot.conditions")}
             </div>
             <div className="grid gap-2">
@@ -984,6 +983,7 @@ export default function OpportunityOffersPage() {
                       {offer.snapshot?.total?.toFixed?.(2) || Number(offer.snapshot?.total || 0).toFixed(2)} lei • {formatDateTime(offer.sentAt || offer.updatedAt || offer.createdAt)}
                     </p>
                     {offer.response?.reason ? <p className="mt-1 text-sm text-neutral-700">Motiv refuz: {offer.response.reason}</p> : null}
+                    <ClientInfoText value={offer.response?.additionalInfo} className="mt-1 text-sm text-neutral-700" />
                   </div>
                 )
               })}

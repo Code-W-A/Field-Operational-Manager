@@ -7,6 +7,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
+import { ClientInfoField } from "@/components/offer/client-info-field"
 import { Check, X, AlertCircle } from "lucide-react"
 import { doc, getDoc, updateDoc } from "firebase/firestore"
 import { db } from "@/lib/firebase/config"
@@ -25,6 +26,7 @@ export default function OfferActionPage() {
   const [offerUrl, setOfferUrl] = useState<string>("")
   const [downloading, setDownloading] = useState<boolean>(false)
   const [reason, setReason] = useState<string>("")
+  const [additionalInfo, setAdditionalInfo] = useState("")
   const [verificationEmail, setVerificationEmail] = useState("")
   const [verificationCode, setVerificationCode] = useState("")
   const [verificationMessage, setVerificationMessage] = useState("")
@@ -463,6 +465,7 @@ export default function OfferActionPage() {
           action: finalAction,
           verificationProof,
           ...(finalReason ? { reason: finalReason } : {}),
+          ...(finalAction === "accept" && additionalInfo.trim() ? { additionalInfo } : {}),
         }),
       })
       const json = await resp.json()
@@ -487,7 +490,7 @@ export default function OfferActionPage() {
           setIsVerified(false)
           setVerifiedEmail("")
           setVerificationProof("")
-          setVerificationEmail("")
+          // The e-mail stays: clearing it would also clear the message below.
           setVerificationCode("")
           setCodeSent(false)
           setResendCooldown(0)
@@ -696,8 +699,11 @@ export default function OfferActionPage() {
                 <AlertDescription>Validare reușită pentru {verifiedEmail || verificationEmail}.</AlertDescription>
               </Alert>
               {action === "accept" && (
-                <div className="flex justify-end">
-                  <Button onClick={handleAccept}>Acceptă oferta</Button>
+                <div className="space-y-3">
+                  <ClientInfoField value={additionalInfo} onChange={setAdditionalInfo} />
+                  <div className="flex justify-end">
+                    <Button onClick={handleAccept}>Acceptă oferta</Button>
+                  </div>
                 </div>
               )}
               {action === "reject" && (

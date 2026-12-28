@@ -6,7 +6,7 @@
 import { build } from 'esbuild'
 import { chromium, expect } from '@playwright/test'
 import { createServer } from 'node:http'
-import { mkdirSync, readFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import postcss from 'postcss'
 import tailwind from 'tailwindcss'
@@ -380,6 +380,75 @@ const scenarios = {
       }
       await done(page)
     }
+  },
+
+  'informațiile suplimentare ale ofertei: păstrate, în PDF, în e-mail și lângă termeni; numărul tichetului deschide raportul': async () => {
+    const text = 'Acces pe poarta <2>\nPersoană: Ion & Ana'
+    const page = await ticket()
+    const sent = []
+    await page.route('**/api/**', route => {
+      sent.push([new URL(route.request().url()).pathname, route.request().postDataJSON()])
+      return route.fulfill({ json: { success: true, acceptUrl: 'https://example.test/a', rejectUrl: 'https://example.test/r', reportUrl: 'https://example.test/raport?a=1&t=2' } })
+    })
+    // What an older version of this window left in the browser has no such field.
+    await page.evaluate(() => localStorage.setItem('documentDraft:offer:ticket', JSON.stringify({ versions: 2, content: { termsDelivery: '10 zile' } })))
+    let window_ = await open(page, 'offer')
+    const info = window_.getByLabel('Informații suplimentare (opțional)')
+    const calm = async when => {
+      await expect(info, when).toHaveValue(text)
+      await expect(window_.getByText(UNSAVED.offer), when).toHaveCount(0)
+      await expect(button(window_, SEND.offer), when).toBeEnabled()
+    }
+    await expect(info).toHaveValue('')
+    await expect(window_.getByLabel('Termen de livrare')).toHaveValue('10 zile')
+    await info.fill(text)
+    await window_.getByLabel('Termen de instalare').fill('mâine')
+    // It stands right under the installation term.
+    expect((await info.boundingBox()).y).toBeGreaterThan((await window_.getByLabel('Termen de instalare').boundingBox()).y)
+    await page.screenshot({ path: path.join(SHOTS, 'offer-informatii.png') })
+    const rows = ['Plata: 100% avans', 'Livrare: 10 zile', 'Instalare: mâine', `Informații suplimentare: ${text}`]
+    // The PDF that is looked at before saving has what is on the screen, not the older terms of the ticket.
+    await button(window_, 'Descarcă PDF').click()
+    await expect.poll(() => fixture(page, () => window.fixture.pdfs.at(-1)?.conditions)).toEqual(rows)
+    for (const [how, away] of Object.entries(AWAY)) {
+      await away(page, window_)
+      window_ = await open(page, 'offer')
+      await expect(info, how).toHaveValue(text)
+      await expect(window_.getByText(UNSAVED.offer), how).toBeVisible()
+    }
+    await button(window_, 'Salvează').click()
+    await calm('după salvare')
+    const work = await fixture(page, () => window.fixture.work)
+    expect(work.conditiiOferta).toEqual(rows)
+    expect(work.offerVersions.at(-1).conditions).toEqual(rows)
+    for (const [how, away] of Object.entries(AWAY)) {
+      await away(page, window_)
+      window_ = await open(page, 'offer')
+      await calm(how)
+    }
+    await button(window_, SEND.offer).click()
+    await expect.poll(() => sent.some(([url]) => url === '/api/users/invite')).toBe(true)
+    expect(sent.find(([url]) => url === '/api/offer')[1].snapshot.conditions).toEqual(rows)
+    expect(await fixture(page, () => window.fixture.pdfs.at(-1).conditions)).toEqual(rows)
+    const { html } = sent.find(([url]) => url === '/api/users/invite')[1]
+    writeFileSync(path.join(SHOTS, 'email-oferta.html'), `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width">${html}`)
+    const mail = await page.evaluate(html => {
+      const doc = new DOMParser().parseFromString(html, 'text/html'), link = doc.querySelector('p a')
+      doc.querySelectorAll('br').forEach(br => br.replaceWith('\n'))
+      return { rows: [...doc.querySelectorAll('li')].map(li => li.textContent), number: link.textContent, href: link.getAttribute('href'), text: doc.body.textContent }
+    }, html)
+    expect(mail.rows).toEqual(rows)
+    expect([mail.number, mail.href]).toEqual(['000101', 'https://example.test/raport?a=1&t=2'])
+    // After the table, before the client is asked for an answer.
+    expect(mail.text.indexOf('Total fără TVA')).toBeLessThan(mail.text.indexOf('Termeni și condiții:'))
+    expect(mail.text.indexOf('Informații suplimentare:')).toBeLessThan(mail.text.indexOf('Vă rugăm să ne transmiteți'))
+    // Emptied in the next version, it leaves no row behind.
+    await button(window_, 'Începe versiune nouă').click()
+    await expect(info).toHaveValue(text)
+    await info.fill(' ')
+    await button(window_, 'Salvează').click()
+    await expect.poll(() => fixture(page, () => window.fixture.work.conditiiOferta)).toEqual(rows.slice(0, 3))
+    await done(page)
   },
 
   'salvat și redeschis: nimic nesalvat, trimiterea pornită, iar a doua salvare a ofertei nu adaugă o versiune': async () => {

@@ -75,14 +75,15 @@ export function buildCertifiedPdfRecord(params: {
     action: params.action,
     actedAt: toIso(params.actedAt),
     verifiedEmail: params.verifiedEmail,
-    reason: params.reason || undefined,
+    // Firestore refuses a record with undefined fields: an accepted offer has no reason.
+    ...(params.reason ? { reason: params.reason } : {}),
     renderedProofText: formatOfferResponseProofText(proof),
     storagePath: params.storagePath,
     filename: params.filename,
     mime: "application/pdf",
     size: params.size,
     generatedAt: new Date().toISOString(),
-    sourceVersion: params.sourceVersion || undefined,
+    ...(params.sourceVersion ? { sourceVersion: params.sourceVersion } : {}),
   }
 }
 
@@ -127,6 +128,7 @@ export async function generateCertifiedLucrariOfferPdf(params: {
       actedAt: toIso(actedAt),
       verifiedEmail,
       reason: params.action === "reject" ? String(response.reason || "").trim() || undefined : undefined,
+      additionalInfo: params.action === "accept" ? String(response.additionalInfo || "").trim() || undefined : undefined,
     },
   }
 
@@ -189,6 +191,7 @@ export async function generateCertifiedCrmOfferPdf(params: {
       actedAt: toIso(actedAt),
       verifiedEmail,
       reason: params.action === "reject" ? String(response.reason || "").trim() || undefined : undefined,
+      additionalInfo: params.action === "accept" ? String(response.additionalInfo || "").trim() || undefined : undefined,
     },
   }
 

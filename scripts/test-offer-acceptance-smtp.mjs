@@ -237,6 +237,41 @@ try {
     console.log(
       `PASS ${source}: real commit, concurrent accept/replay, exactly one SMTP delivery to issuer, MIME and audit confirmed`,
     );
+    const withInfo = await fixture(source),
+      beforeInfo = delivered.length;
+    assert.equal(
+      (
+        await route.POST(
+          withInfo.request("accept", {
+            additionalInfo: "  PO 4500123456\r\nCost center <7>  ",
+          }),
+        )
+      ).status,
+      200,
+    );
+    const infoRow = (await withInfo.ref.get()).data();
+    assert.equal(
+      (source === "crm" ? infoRow.response : infoRow.offerResponse)
+        .additionalInfo,
+      "PO 4500123456\nCost center <7>",
+    );
+    if (source !== "crm")
+      assert.equal(
+        infoRow.offerResponsesHistory.at(-1).additionalInfo,
+        "PO 4500123456\nCost center <7>",
+      );
+    const infoMail = delivered
+      .slice(beforeInfo)
+      .find((m) => m.recipients.includes("issuer@example.test"))
+      .raw.replace(/=\r\n/g, "");
+    assert.match(infoMail, /PO 4500123456/);
+    assert.match(infoMail, /Cost center &lt;7&gt;/);
+    assert.ok(
+      !("additionalInfo" in (source === "crm" ? row.response : row.offerResponse)),
+    );
+    console.log(
+      `PASS ${source}: client's additional information is stored and reaches the issuer email; absent when not filled in`,
+    );
     const rejected = await fixture(source),
       n = delivered.filter((m) =>
         m.recipients.includes("issuer@example.test"),

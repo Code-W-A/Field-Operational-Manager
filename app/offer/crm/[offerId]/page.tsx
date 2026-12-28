@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
+import { ClientInfoField } from "@/components/offer/client-info-field"
 
 type PageState = "loading" | "ready" | "success" | "error" | "expired" | "used" | "invalid"
 
@@ -29,6 +30,7 @@ export default function CrmOfferActionPage() {
   const [isVerifying, setIsVerifying] = useState(false)
   const [isResponding, setIsResponding] = useState(false)
   const [reason, setReason] = useState("")
+  const [additionalInfo, setAdditionalInfo] = useState("")
 
   useEffect(() => {
     const load = async () => {
@@ -140,10 +142,19 @@ export default function CrmOfferActionPage() {
           token,
           action,
           reason: action === "reject" ? reason : "",
+          ...(action === "accept" && additionalInfo.trim() ? { additionalInfo } : {}),
           verificationProof,
         }),
       })
       const payload = await response.json().catch(() => ({}))
+      // The confirmation of the e-mail lasts ten minutes: only the code is asked again, what was typed stays.
+      if (payload?.status === "verification_required" || payload?.status === "verification_invalid") {
+        setIsVerified(false)
+        setVerificationProof("")
+        setVerificationCode("")
+        setVerificationMessage(String(payload?.message || "Este necesară o nouă verificare. Solicitați un cod nou."))
+        return
+      }
       if (!response.ok || payload?.status !== "success") {
         setState("error")
         setMessage(String(payload?.message || "Nu am putut procesa răspunsul."))
@@ -223,6 +234,10 @@ export default function CrmOfferActionPage() {
                   onChange={(event) => setReason(event.target.value)}
                   placeholder="Motiv refuz (opțional)"
                 />
+              ) : null}
+
+              {action === "accept" && isVerified ? (
+                <ClientInfoField value={additionalInfo} onChange={setAdditionalInfo} disabled={isResponding} />
               ) : null}
 
               <Button onClick={respond} disabled={!isVerified || isResponding} className="w-full">

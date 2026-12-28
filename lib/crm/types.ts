@@ -146,6 +146,8 @@ export interface CrmOfferResponse {
   status: "accept" | "reject"
   at: FirestoreDateValue
   reason?: string
+  /** Written by the client when accepting, for example a purchase order number. */
+  additionalInfo?: string
   verifiedEmail?: string
 }
 

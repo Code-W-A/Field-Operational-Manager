@@ -16,6 +16,7 @@ import { useAuth } from "@/contexts/AuthContext"
 import { ReportGenerator } from "@/components/report-generator"
 import { generateRevisionOperationsPDF } from "@/lib/pdf/revision-operations"
 import { NoInvoiceReasonDialog } from "@/components/no-invoice-reason-dialog"
+import { ClientInfoText } from "@/components/offer/client-info-field"
 
 interface DocumentUploadProps {
   lucrareId: string
@@ -368,6 +369,9 @@ export function DocumentUpload({ lucrareId, lucrare, onLucrareUpdate, hideOferta
               {lucrare.facturaDocument ? "Încărcată" : "Neîncărcată"}
             </Badge>
           </div>
+
+          {/* Scris de client la acceptarea ofertei, de exemplu numărul comenzii (PO) */}
+          <ClientInfoText value={lucrare.offerResponse?.additionalInfo} className="rounded-md border border-blue-200 bg-blue-50 p-2 text-sm text-blue-900 sm:p-3" />
 
           {/* Vizualizarea documentului existent - mereu vizibilă */}
           {lucrare.facturaDocument && (

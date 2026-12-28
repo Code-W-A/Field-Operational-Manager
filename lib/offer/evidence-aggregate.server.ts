@@ -446,6 +446,7 @@ export async function buildLucrariEvidencePack(lucrareId: string): Promise<Offer
           email: r.verifiedEmail,
           versionSavedAt: r.versionSavedAt,
           reason: r.reason,
+          additionalInfo: r.additionalInfo,
           offerSendCountAtResponse: r.offerSendCountAtResponse,
         },
         sourceRefs: [`lucrari/${lucrareId}.offerResponsesHistory[${index}]`],
@@ -581,6 +582,7 @@ export async function buildCrmOfferEvidencePack(offerId: string): Promise<OfferE
         available: {
           email: response.verifiedEmail,
           reason: response.reason,
+          additionalInfo: response.additionalInfo,
           version: offer.version,
         },
         sourceRefs: [`crm_offers/${offerId}.response`],

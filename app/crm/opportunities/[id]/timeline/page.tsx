@@ -311,6 +311,7 @@ function renderActivityContent(
         {payload.subject ? renderKeyValueRow("Subiect", String(payload.subject)) : null}
         {payload.total !== undefined ? renderKeyValueRow("Total", `${Number(payload.total || 0).toFixed(2)} lei`) : null}
         {payload.reason ? renderKeyValueRow("Motiv refuz", String(payload.reason)) : null}
+        {payload.additionalInfo ? renderKeyValueRow("Informații suplimentare de la client", String(payload.additionalInfo)) : null}
         {payload.pdfUrl ? (
           <p className="text-sm text-blue-700">
             <a href={String(payload.pdfUrl)} target="_blank" rel="noreferrer" className="hover:underline">

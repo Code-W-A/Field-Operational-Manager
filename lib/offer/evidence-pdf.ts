@@ -1,6 +1,7 @@
 import { jsPDF } from "jspdf"
 import { ensurePdfFont } from "@/lib/pdf/font-loader"
 import { formatUiDate } from "@/lib/utils/time-format"
+import { CLIENT_INFO_LABEL } from "@/lib/offer/client-info"
 import type { OfferEvidencePack } from "@/lib/offer/evidence-types"
 
 function safeLine(doc: jsPDF, text: string, x: number, y: number, maxWidth: number) {
@@ -107,6 +108,7 @@ export async function generateOfferEvidencePdf(pack: OfferEvidencePack): Promise
     if (item.available.status) detailParts.push(`status: ${item.available.status}`)
     if (item.available.eventHash) detailParts.push(`hash: ${String(item.available.eventHash).slice(0, 16)}...`)
     if (item.available.prevEventHash) detailParts.push(`prev: ${String(item.available.prevEventHash).slice(0, 16)}...`)
+    if (item.available.additionalInfo) detailParts.push(`${CLIENT_INFO_LABEL}: ${String(item.available.additionalInfo).replace(/\s*\n\s*/g, "; ")}`)
     if (item.available.details) detailParts.push(String(item.available.details))
     if (detailParts.length) {
       y = safeLine(doc, detailParts.join(" | "), margin + 4, y + 1, contentWidth - 4)

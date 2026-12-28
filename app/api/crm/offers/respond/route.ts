@@ -3,6 +3,7 @@ import { FieldValue } from "firebase-admin/firestore"
 import { adminDb } from "@/lib/firebase/admin"
 import { CRM_COLLECTIONS, CRM_PIPELINE_STAGE_LABELS, isPipelineStageAllowedForOpportunityType } from "@/lib/crm/constants"
 import { logOfferEvent } from "@/lib/offer/offer-events.server"
+import { normalizeClientInfo } from "@/lib/offer/client-info"
 import { generateCertifiedCrmOfferPdf } from "@/lib/offer/certified-pdf.server"
 import { notifyOfferIssuerOfAcceptance, type OfferAcceptanceNotification, type OfferIssuer } from "@/lib/offer/acceptance-notification.server"
 
@@ -72,6 +73,7 @@ export async function POST(request: NextRequest) {
     const token = String(body?.token || "").trim()
     const action = body?.action === "accept" || body?.action === "reject" ? body.action : null
     const reason = String(body?.reason || "").trim()
+    const additionalInfo = action === "accept" ? normalizeClientInfo(body?.additionalInfo) : ""
     const verificationProof = String(body?.verificationProof || "").trim()
 
     if (!offerId || !token || !action) {
@@ -171,6 +173,7 @@ export async function POST(request: NextRequest) {
           status: action,
           at: now,
           ...(reason && action === "reject" ? { reason } : {}),
+          ...(additionalInfo ? { additionalInfo } : {}),
           ...(verification.email ? { verifiedEmail: String(verification.email) } : {}),
         },
         actionUsedAt: now,
@@ -210,6 +213,7 @@ export async function POST(request: NextRequest) {
           ...(offerTotal !== undefined ? { total: offerTotal } : {}),
           version: String(Math.max(1, Number(offerData.version || 0))),
           acceptedBy: String(verification.email || ""), acceptedAt: now.toISOString(),
+          ...(additionalInfo ? { additionalInfo } : {}),
         },
       }
     })
@@ -230,6 +234,7 @@ export async function POST(request: NextRequest) {
         version: txResult.version,
         status: txResult.action,
         ...(reason && txResult.action === "reject" ? { reason } : {}),
+        ...(additionalInfo ? { additionalInfo } : {}),
       },
       visibility: "GENERAL",
       visibleToUserIds: [],
@@ -304,6 +309,7 @@ export async function POST(request: NextRequest) {
         payload: {
           version: txResult.version,
           reason: txResult.action === "reject" ? reason || null : null,
+          ...(additionalInfo ? { additionalInfo } : {}),
         },
       },
       request,

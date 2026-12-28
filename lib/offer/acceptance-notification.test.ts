@@ -293,6 +293,32 @@ for (const source of ["lucrari", "crm"] as const) {
     assert.equal((await route.POST(request(source))).status, 409);
     assert.equal(notifications().length, 1);
   });
+  test(`${source}: what the client writes when accepting is kept and reaches the issuer`, async () => {
+    seed(source);
+    const response = await (await routes[source]).POST(
+      request(source, { additionalInfo: "  PO <4500123>\r\nFactura pe sediu  " }),
+    );
+    assert.equal(response.status, 200);
+    const row = state.rows.get(rowKey(source));
+    const saved = "PO <4500123>\nFactura pe sediu";
+    assert.equal((source === "crm" ? row.response : row.offerResponse).additionalInfo, saved);
+    if (source === "lucrari") assert.equal(row.offerResponsesHistory[0].additionalInfo, saved);
+    const mail = notifications()[0];
+    assert.ok(mail.content.includes(`Informații suplimentare de la client: ${saved}`));
+    assert.match(mail.html, /PO &lt;4500123&gt;<br\/>Factura pe sediu/);
+    const accepted = state.events.find((e) => e.type === "OFFER_ACCEPTED");
+    assert.equal(accepted.payload.additionalInfo, saved);
+  });
+  test(`${source}: without that text, or when refusing, nothing about it is stored`, async () => {
+    for (const overrides of [{}, { additionalInfo: "  " }, { additionalInfo: { a: 1 } }, { action: "reject", reason: "preț", additionalInfo: "PO" }]) {
+      seed(source);
+      assert.equal((await (await routes[source]).POST(request(source, overrides))).status, 200);
+      const row = state.rows.get(rowKey(source));
+      const stored = JSON.stringify([row.response, row.offerResponse, row.offerResponsesHistory, state.events]);
+      assert.ok(!stored.includes("additionalInfo"));
+      assert.ok(notifications().every((mail) => !mail.content.includes("Informații suplimentare")));
+    }
+  });
   test(`${source}: rejection, expiry and invalid proof send no issuer notification`, async () => {
     const route = await routes[source];
     for (const kind of [

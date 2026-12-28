@@ -5,6 +5,9 @@ export type CrmOfferTerms = {
   additional: string[]
 }
 
+/** The row that carries the free text, after the three terms. */
+export const ADDITIONAL_INFO_LABEL = "Informații suplimentare"
+
 /** Read existing snapshots without dropping custom or repeated conditions. */
 export function parseCrmOfferConditions(value: unknown): CrmOfferTerms {
   const terms: CrmOfferTerms = { payment: "", delivery: "", installation: "", additional: [] }
@@ -22,4 +25,11 @@ export function parseCrmOfferConditions(value: unknown): CrmOfferTerms {
     }
   }
   return terms
+}
+
+/** The terms as an offer editor shows them: whatever is not one of the three terms is one free text. */
+export function readOfferTerms(value: unknown): { payment: string; delivery: string; installation: string; additional: string } {
+  const { additional, ...terms } = parseCrmOfferConditions(value)
+  const text = additional.map((row) => row.normalize("NFC").replace(/^informa[țţt]ii suplimentare\s*:\s*/i, "")).filter(Boolean)
+  return { ...terms, additional: text.join("\n") }
 }

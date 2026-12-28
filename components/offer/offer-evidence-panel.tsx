@@ -8,6 +8,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Loader2, Download, FileText, ExternalLink, FileCheck2 } from "lucide-react"
 import { toast } from "@/hooks/use-toast"
 import { formatUiDate } from "@/lib/utils/time-format"
+import { CLIENT_INFO_LABEL } from "@/lib/offer/client-info"
 import type { OfferEvidencePack, OfferEvidenceTimelineItem } from "@/lib/offer/evidence-types"
 import { generateOfferEvidencePdf } from "@/lib/offer/evidence-pdf"
 
@@ -56,6 +57,7 @@ function TimelineRow({ item }: { item: OfferEvidenceTimelineItem }) {
         {item.available.status ? <div>Status: {String(item.available.status)}</div> : null}
         {item.available.eventHash ? <div>Event hash: {String(item.available.eventHash).slice(0, 16)}...</div> : null}
         {item.available.prevEventHash ? <div>Prev hash: {String(item.available.prevEventHash).slice(0, 16)}...</div> : null}
+        {item.available.additionalInfo ? <div className="whitespace-pre-line break-words">{CLIENT_INFO_LABEL}: {String(item.available.additionalInfo)}</div> : null}
         {item.available.details ? <div>{String(item.available.details)}</div> : null}
       </div>
       {item.available.integrityWarning ? (

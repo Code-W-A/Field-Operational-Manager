@@ -3,6 +3,7 @@ import { adminDb } from "@/lib/firebase/admin"
 import { sendInviteStyleEmail } from "@/lib/email/send-invite-style-email.server"
 import { logOfferEvent } from "@/lib/offer/offer-events.server"
 import { logOfferPortalEvent } from "@/lib/offer/portal-audit"
+import { normalizeClientInfo } from "@/lib/offer/client-info"
 import { generateCertifiedLucrariOfferPdf } from "@/lib/offer/certified-pdf.server"
 import { notifyOfferIssuerOfAcceptance, type OfferAcceptanceNotification } from "@/lib/offer/acceptance-notification.server"
 
@@ -139,6 +140,7 @@ export async function POST(req: NextRequest) {
   let providedToken = ""
   let proof = ""
   let reason = ""
+  let additionalInfo = ""
   let finalAction: "accept" | "reject" | undefined
   try {
     const body = await req.json()
@@ -146,6 +148,7 @@ export async function POST(req: NextRequest) {
     providedToken = String(body.token || "").trim()
     finalAction = body.action as "accept" | "reject"
     reason = String(body.reason || "").trim()
+    additionalInfo = finalAction === "accept" ? normalizeClientInfo(body.additionalInfo) : ""
     proof = String(body.verificationProof || "").trim()
 
     if (!workId || !providedToken || !finalAction || (finalAction !== "accept" && finalAction !== "reject")) {
@@ -262,6 +265,7 @@ export async function POST(req: NextRequest) {
         at: now,
         ...(verifiedEmail ? { verifiedEmail } : {}),
         ...(safeFinalAction === "reject" && reason ? { reason } : {}),
+        ...(additionalInfo ? { additionalInfo } : {}),
         ...(versionSavedAt ? { versionSavedAt } : {}),
         offerSendCountAtResponse: Number(data?.offerSendCount || 0),
         tokenUsed: String(data?.offerActionToken || ""),
@@ -273,6 +277,7 @@ export async function POST(req: NextRequest) {
           at: now,
           ...(verifiedEmail ? { verifiedEmail } : {}),
           ...(safeFinalAction === "reject" && reason ? { reason } : {}),
+          ...(additionalInfo ? { additionalInfo } : {}),
           ...(versionSavedAt ? { versionSavedAt } : {}),
         },
         offerResponsesHistory: hasExistingResponseForProof ? existingHistory : [...existingHistory, historyEntry],
@@ -315,6 +320,7 @@ export async function POST(req: NextRequest) {
           : {}),
         version: versionSavedAt || undefined,
         acceptedBy: verifiedEmail, acceptedAt: now.toISOString(),
+        ...(additionalInfo ? { additionalInfo } : {}),
       } }
     })
 
@@ -384,6 +390,7 @@ export async function POST(req: NextRequest) {
         payload: {
           versionSavedAt: workDataAfter?.offerResponse?.versionSavedAt || null,
           reason: safeFinalAction === "reject" ? reason || null : null,
+          ...(additionalInfo ? { additionalInfo } : {}),
         },
       },
       req,

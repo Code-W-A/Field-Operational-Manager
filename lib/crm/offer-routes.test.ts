@@ -149,7 +149,7 @@ test("real issue route stores validity and sends escaped HTML + plain text, with
   reset()
   const input = completeOffer()
   input.snapshot.validityText = '30 de zile <script>alert("test")</script> & condiții'
-  input.snapshot.conditions.push("", "  ")
+  input.snapshot.conditions.push("", "  ", "Informații suplimentare: poarta <2>\nacces & chei")
   const before = Date.now()
   const response = await (await issue).POST(request(input))
   assert.equal(response.status, 200, JSON.stringify(await response.json()))
@@ -162,6 +162,9 @@ test("real issue route stores validity and sends escaped HTML + plain text, with
   assert.equal(state.mails.length, 1)
   assert.ok(state.mails[0].content.includes(`Valabilitatea ofertei: ${input.snapshot.validityText}`))
   assert.match(state.mails[0].html, /&lt;script&gt;alert\(&quot;test&quot;\)&lt;\/script&gt; &amp; condiții/)
+  assert.match(state.mails[0].html, /Termeni și condiții:[\s\S]*Informații suplimentare: poarta &lt;2&gt;<br\/>acces &amp; chei/)
+  assert.ok(state.mails[0].content.includes(`- ${input.snapshot.conditions[0]}\n`))
+  assert.ok(state.mails[0].content.includes("- Informații suplimentare: poarta <2>\nacces & chei"))
   assert.ok(!state.mails[0].html.includes(input.snapshot.comments))
   assert.ok(!state.mails[0].content.includes(input.snapshot.comments))
 })
@@ -186,7 +189,7 @@ test("certified CRM PDF passes persisted validity through the real generator", a
   await certified.generateCertifiedCrmOfferPdf({
     offerId: "offer-test", action: "accept",
     opportunity: { code: "OP.TEST", title: "Client Fictiv" },
-    offer: { ...input, version: 1, response: { at: "2026-10-29T11:00:00Z", verifiedEmail: "client@example.test" } },
+    offer: { ...input, version: 1, response: { at: "2026-10-29T11:00:00Z", verifiedEmail: "client@example.test", additionalInfo: "PO 4500123\nFactura pe sediu" } },
   })
   assert.ok(state.pdf)
   const dir = mkdtempSync(join(tmpdir(), "crm-certified-test-"))
@@ -196,6 +199,7 @@ test("certified CRM PDF passes persisted validity through the real generator", a
     const text = execFileSync("pdftotext", [file, "-"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] })
     assert.match(text, /Valabilitatea ofertei: 30 de zile de la emitere/)
     assert.match(text, /Dovada raspuns client/)
+    assert.match(text, /Informații suplimentare de la client: PO 4500123; Factura pe sediu/)
     assert.ok(!text.includes(input.snapshot.comments))
   } finally {
     rmSync(dir, { recursive: true, force: true })

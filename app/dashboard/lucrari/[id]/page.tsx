@@ -78,6 +78,7 @@ import {
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { TehnicianInterventionForm } from "@/components/tehnician-intervention-form"
 import { DocumentUpload } from "@/components/document-upload"
+import { ClientInfoText } from "@/components/offer/client-info-field"
 import { InvoiceDraftSection } from "@/components/invoicing/invoice-draft-section"
 import { ReportGenerator } from "@/components/report-generator"
 import { ReportResendDialog } from "@/components/report-resend-dialog"
@@ -141,7 +142,7 @@ type OfferHistoryDialogVersion = {
   savedBy: string
   total: number
   products: Array<any>
-  responses: Array<{ status: "accept" | "reject"; at: any; reason?: string; verifiedEmail?: string }>
+  responses: Array<{ status: "accept" | "reject"; at: any; reason?: string; additionalInfo?: string; verifiedEmail?: string }>
 }
 
 type EditFormData = {
@@ -1859,6 +1860,7 @@ export default function LucrarePage({ params }: { params: Promise<{ id: string }
     .map((row) => ({
       status: row?.status === "accept" || row?.status === "reject" ? row.status : undefined,
       reason: String(row?.reason || "").trim(),
+      additionalInfo: String(row?.additionalInfo || "").trim(),
       verifiedEmail: String(row?.verifiedEmail || "").trim(),
       versionSavedAt: row?.versionSavedAt ? String(row.versionSavedAt) : "",
       offerSendCountAtResponse:
@@ -1880,6 +1882,7 @@ export default function LucrarePage({ params }: { params: Promise<{ id: string }
           {
             status: offerResponseStatus,
             reason: offerResponseReason,
+            additionalInfo: String(lucrare.offerResponse?.additionalInfo || "").trim(),
             verifiedEmail: offerResponseVerifiedEmail,
             versionSavedAt: offerResponseVersionAt || "",
             offerSendCountAtResponse: Number((lucrare as any)?.offerSendCount || 0) || undefined,
@@ -3945,6 +3948,7 @@ export default function LucrarePage({ params }: { params: Promise<{ id: string }
                           {lucrare.offerResponse.reason && (
                             <div className="text-sm text-gray-700">Motiv: {lucrare.offerResponse.reason}</div>
                           )}
+                          <ClientInfoText value={lucrare.offerResponse.additionalInfo} />
                           {(() => {
                             const verifiedBy =
                               (lucrare as any)?.offerResponse?.verifiedEmail ||
@@ -4107,6 +4111,7 @@ export default function LucrarePage({ params }: { params: Promise<{ id: string }
                                         status: response.status,
                                         at: response.at,
                                         reason: response.reason || undefined,
+                                        additionalInfo: response.additionalInfo || undefined,
                                         verifiedEmail: response.verifiedEmail || undefined,
                                       })),
                                     })
@@ -4137,6 +4142,7 @@ export default function LucrarePage({ params }: { params: Promise<{ id: string }
                                       {response.status === "reject" && response.reason ? (
                                         <p className="mt-0.5 text-red-800">Mesaj client: {response.reason}</p>
                                       ) : null}
+                                      <ClientInfoText value={response.additionalInfo} className="mt-0.5 text-green-800" />
                                     </div>
                                   ))}
                                 </div>
@@ -4195,6 +4201,7 @@ export default function LucrarePage({ params }: { params: Promise<{ id: string }
                               <span className="font-medium">{response.status === "accept" ? "Acceptată" : "Respinsă"}</span>
                               <span> • {formatOfferHistoryDate(response.at)}</span>
                               {response.reason ? <span> • Mesaj: {response.reason}</span> : null}
+                              <ClientInfoText value={response.additionalInfo} className="text-amber-900" />
                               {response.verifiedEmail ? <span> • {response.verifiedEmail}</span> : null}
                             </div>
                           ))}
@@ -4241,6 +4248,7 @@ export default function LucrarePage({ params }: { params: Promise<{ id: string }
                                   {response.status === "reject" && response.reason ? (
                                     <p className="mt-1 text-red-800">Mesaj client: {response.reason}</p>
                                   ) : null}
+                                  <ClientInfoText value={response.additionalInfo} className="mt-1 text-green-800" />
                                 </div>
                               ))}
                             </div>
