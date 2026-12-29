@@ -50,6 +50,7 @@ function fixture(initial: Record<string, unknown> = {}, source: string | null = 
     lucrare: original, tichet: original, updatedLucrare: updated,
     validatePaid: () => true, paidDraft: false,
     asksFailureCause, resolveFailureCauseLabel: () => "Uzură", failureCauseOptions: [],
+    asksEquipmentStatus: false, statusEchipament: "",
     cauzaPrincipalaDefectId: "uzura", cauzaPrincipalaDefect: "Uzură",
     techSignatureData: null, clientSignatureData: null,
     techSignatureRef: { current: null }, clientSignatureRef: { current: null },
@@ -193,6 +194,55 @@ for (const role of ["tehnician", "admin"]) {
       if (sent[0]) assert.deepEqual([sent[0].cauzaPrincipalaDefectId, sent[0].cauzaPrincipalaDefect || ""], ["", ""])
       assert.equal(f.context.isSubmitting, tipLucrare === "Revizie", tipLucrare)
     }
+  })
+}
+
+const asksStatus = (() => {
+  const node = find(page, n => ts.isVariableDeclaration(n) && n.name.getText(page) === "asksEquipmentStatus")[0] as ts.VariableDeclaration
+  assert.ok(node, "asksEquipmentStatus")
+  return (tichet: Record<string, unknown>) => evaluate(node.initializer!.getText(page), createContext({ asksFailureCause, tichet }))
+})()
+
+test("the equipment status is asked on the page only when an open ticket has none", () => {
+  assert.equal(asksStatus({ tipLucrare: "Intervenție contra cost" }), true)
+  assert.equal(asksStatus({ tipLucrare: "Predare", statusEchipament: "" }), true)
+  assert.equal(asksStatus({ tipLucrare: "Predare", statusEchipament: "Nefuncțional" }), false)
+  assert.equal(asksStatus({ tipLucrare: "Revizie" }), false)
+  assert.equal(asksStatus({ tipLucrare: "Predare", raportGenerat: true }), false)
+  assert.equal(asksStatus({ tipLucrare: "Predare", raportDataLocked: true }), false)
+})
+
+for (const role of ["tehnician", "admin"]) {
+  test(`a missing equipment status is chosen, never filled in by itself (${role})`, async () => {
+    const run = async (initial: Record<string, unknown>, statusEchipament: string) => {
+      const f = fixture(initial)
+      const sent: Record<string, unknown>[] = []
+      const toasts: string[] = []
+      const save = async (payload: Record<string, unknown>) => {
+        sent.push(payload)
+        return { work: { raportGenerat: true, raportDataLocked: true, statusLucrare: "Finalizat" } }
+      }
+      Object.assign(f.context, {
+        userData: { role }, asksEquipmentStatus: asksStatus(initial), statusEchipament,
+        technicianCommand: (_action: string, _id: string, payload: Record<string, unknown>) => save(payload),
+        updateLucrare: (_id: string, data: Record<string, unknown>) => save(data),
+        toast: (value: { description: string }) => toasts.push(value.description),
+      })
+      await f.submit()
+      return { sent, toasts }
+    }
+    const refused = "Selectați statusul echipamentului înainte de generarea raportului."
+    const missing = await run({ tipLucrare: "Predare" }, "")
+    assert.deepEqual([missing.sent.length, missing.toasts.includes(refused)], [0, true])
+    const chosen = await run({ tipLucrare: "Predare" }, "Nefuncțional")
+    assert.deepEqual([chosen.sent[0]?.statusEchipament, chosen.toasts.includes(refused)], ["Nefuncțional", false])
+    // Saved on the ticket already: not asked again, and what was saved stays.
+    const saved = await run({ tipLucrare: "Predare", statusEchipament: "Parțial funcțional" }, "")
+    assert.equal(saved.sent.length, 1)
+    assert.equal(saved.sent[0].statusEchipament, role === "admin" ? "Parțial funcțional" : undefined)
+    // A revision has no such field.
+    const revision = await run({ tipLucrare: "Revizie" }, "")
+    assert.deepEqual([revision.sent.length, "statusEchipament" in revision.sent[0]], [1, false])
   })
 }
 

@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react"
 import Link from "next/link"
 import { useSearchParams } from "next/navigation"
-import { collection, getDocs, limit, orderBy, query, where } from "firebase/firestore"
+import { collection, doc, getDoc, getDocs, limit, orderBy, query, where } from "firebase/firestore"
 
 import { DashboardHeader } from "@/components/dashboard-header"
 import { DashboardShell } from "@/components/dashboard-shell"
@@ -124,12 +124,61 @@ function TechnicianHistoryCard({ r }: { r: Row }) {
   )
 }
 
+const HISTORY_FROM_TICKET = "Intervenții pentru echipamentul din tichet"
+
+/** `?cod=` (cod scanat sau scris) ori `?tichet=` (din tichet, fără să arate codul echipamentului). */
 export default function IstoricEchipamentPage() {
   const searchParams = useSearchParams()
-  const codRaw = (searchParams.get("cod") || "").trim()
+  const ticketId = (searchParams.get("tichet") || "").trim()
+  if (ticketId) return <TicketEquipmentHistory key={ticketId} ticketId={ticketId} />
+  return <EquipmentHistory codRaw={(searchParams.get("cod") || "").trim()} />
+}
+
+function TicketEquipmentHistory({ ticketId }: { ticketId: string }) {
+  const [code, setCode] = useState<string | null>(null)
+  const [failed, setFailed] = useState(false)
+
+  useEffect(() => {
+    let current = true
+    getDoc(doc(db, "lucrari", ticketId))
+      .then((snapshot) => {
+        if (current) setCode(String(snapshot.data()?.echipamentCod || "").trim())
+      })
+      .catch(() => {
+        if (current) setFailed(true)
+      })
+    return () => {
+      current = false
+    }
+  }, [ticketId])
+
+  // Istoricul pornește abia când codul este cunoscut: o căutare fără cod ar porni scanarea de rezervă.
+  if (code) return <EquipmentHistory codRaw={code} />
+  return (
+    <DashboardShell>
+      <DashboardHeader heading="Istoric echipament" text={HISTORY_FROM_TICKET} />
+      <div className="mt-4">
+        <Button asChild variant="outline" size="sm">
+          <Link href="/dashboard/lucrari">Înapoi la tichete</Link>
+        </Button>
+      </div>
+      <p role="status" className="mt-3 text-sm text-muted-foreground">
+        {failed
+          ? "Istoricul nu a putut fi încărcat. Verifică internetul și reîncarcă pagina."
+          : code === null
+            ? "Se încarcă..."
+            : "Tichetul nu are un echipament cu istoric."}
+      </p>
+    </DashboardShell>
+  )
+}
+
+function EquipmentHistory({ codRaw }: { codRaw: string }) {
   const cod = codRaw.toUpperCase()
   const { userData } = useAuth()
   const isTechnician = userData?.role === "tehnician"
+  // Tehnicianul nu vede codul echipamentului: îl citește de pe etichetă sau îl cere dispecerului.
+  const showCode = Boolean(userData?.role) && !isTechnician
   const lastLogKeyRef = useRef<string>("")
   const [fallbackWorks, setFallbackWorks] = useState<any[] | null>(null)
   const [fallbackLoading, setFallbackLoading] = useState(false)
@@ -286,7 +335,7 @@ export default function IstoricEchipamentPage() {
         const echipament =
           String(
             [
-              echipamentCod ? `(${echipamentCod})` : "",
+              showCode && echipamentCod ? `(${echipamentCod})` : "",
               w.echipament || "",
             ]
               .filter(Boolean)
@@ -313,7 +362,7 @@ export default function IstoricEchipamentPage() {
     const out = [...mappedLucrari].filter((r) => r.echipamentCod && r.echipamentCod === cod)
     out.sort((a, b) => extractNr(b.nrLucrare) - extractNr(a.nrLucrare))
     return out
-  }, [worksLucrari, fallbackWorks, cod])
+  }, [worksLucrari, fallbackWorks, cod, showCode])
 
   useEffect(() => {
     if (!cod) return
@@ -330,11 +379,12 @@ export default function IstoricEchipamentPage() {
   const equipmentHeaderLabel = useMemo(() => {
     if (!cod) return ""
     const first = String(rows?.[0]?.echipament || "").trim()
+    if (!showCode) return first
     if (!first) return cod
     // Evităm dublarea codului (de ex: "(ABC123) Nume" + "(ABC123)")
     if (first.toUpperCase().includes(cod)) return first
     return `${first} (${cod})`
-  }, [cod, rows])
+  }, [cod, rows, showCode])
 
   return (
     <DashboardShell>
@@ -342,7 +392,9 @@ export default function IstoricEchipamentPage() {
         heading="Istoric echipament"
         text={
           cod
-            ? `Intervenții pentru echipamentul: ${equipmentHeaderLabel || cod}`
+            ? equipmentHeaderLabel
+              ? `Intervenții pentru echipamentul: ${equipmentHeaderLabel}`
+              : HISTORY_FROM_TICKET
             : "Introdu un cod de echipament pentru a vedea istoricul."
         }
       />
@@ -422,7 +474,7 @@ export default function IstoricEchipamentPage() {
           ))}
 
           {!loading && rows.length === 0 ? (
-            <div className="text-sm text-muted-foreground">Nu există intervenții pentru codul {cod}.</div>
+            <div className="text-sm text-muted-foreground">{showCode ? `Nu există intervenții pentru codul ${cod}.` : "Nu există intervenții pentru acest echipament."}</div>
           ) : null}
         </div>
       )}

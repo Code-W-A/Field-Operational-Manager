@@ -14,7 +14,7 @@ import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle }
 import { Separator } from "@/components/ui/separator"
 import { Send, ArrowLeft, Download, FileDown, Loader2, Save, Calendar, Clock, AlertTriangle, Edit } from "lucide-react"
 import SignatureCanvas from "react-signature-canvas"
-import { assigned, versionOf } from "@/packages/fom-domain"
+import { assigned, defaultEquipmentStatus, EQUIPMENT_STATES, versionOf } from "@/packages/fom-domain"
 import { technicianCommand } from "@/lib/technician/client"
 import { getLucrareById, updateLucrare } from "@/lib/firebase/firestore"
 import { useAuth } from "@/contexts/AuthContext"
@@ -118,6 +118,9 @@ export default function RaportPage({ params }: { params: Promise<{ id: string }>
   const [numeBeneficiar, setNumeBeneficiar] = useState("")
   const [clientRating, setClientRating] = useState<number | null>(null)
   const [clientReview, setClientReview] = useState<string>("")
+  // Asked here only when the ticket was saved without it (the intervention form asks for it).
+  const [statusEchipament, setStatusEchipament] = useState("")
+  const asksEquipmentStatus = asksFailureCause(tichet) && !tichet?.statusEchipament && !tichet?.raportDataLocked && !tichet?.raportGenerat
   const [cauzaPrincipalaDefectId, setCauzaPrincipalaDefectId] = useState("")
   const [cauzaPrincipalaDefect, setCauzaPrincipalaDefect] = useState("")
   const { items: failureCauseSettings } = useTargetList("works.create.failureCauses")
@@ -619,6 +622,14 @@ export default function RaportPage({ params }: { params: Promise<{ id: string }>
       cauzaPrincipalaDefectId,
       cauzaPrincipalaDefect,
     )
+    if (asksEquipmentStatus && !statusEchipament) {
+      toast({
+        title: "Câmpuri obligatorii",
+        description: "Selectați statusul echipamentului înainte de generarea raportului.",
+        variant: "destructive",
+      })
+      return
+    }
     if (asksFailureCause(tichet) && (!cauzaPrincipalaDefectId || !failureCauseLabel)) {
       toast({
         title: "Câmpuri obligatorii",
@@ -682,6 +693,7 @@ export default function RaportPage({ params }: { params: Promise<{ id: string }>
         numeTehnician,
         numeBeneficiar,
         products,
+        ...(asksEquipmentStatus ? { statusEchipament } : {}),
         cauzaPrincipalaDefectId,
         cauzaPrincipalaDefect: failureCauseLabel,
         emailDestinatar: useManualRecipients ? manualEmails : [],
@@ -702,6 +714,7 @@ export default function RaportPage({ params }: { params: Promise<{ id: string }>
         const result = await technicianCommand("report.finalize", paramsId, {
           semnaturaTehnician: semnaturaTehnician || "", semnaturaBeneficiar: semnaturaBeneficiar || "",
           numeBeneficiar, products, cauzaPrincipalaDefectId,
+          ...(asksEquipmentStatus ? { statusEchipament } : {}),
           ...(paidDraft ? paidFields : {}),
           reportManualRecipients: useManualRecipients ? manualEmails : [],
           ...(typeof clientRating === "number" ? { clientRating } : {}),
@@ -888,6 +901,14 @@ export default function RaportPage({ params }: { params: Promise<{ id: string }>
         cauzaPrincipalaDefectId,
         cauzaPrincipalaDefect,
       )
+      if (asksEquipmentStatus && !statusEchipament) {
+        toast({
+          title: "Câmpuri obligatorii",
+          description: "Selectați statusul echipamentului înainte de închiderea intervenției.",
+          variant: "destructive",
+        })
+        return
+      }
       if (asksFailureCause(tichet) && (!cauzaPrincipalaDefectId || !failureCauseLabel)) {
         toast({
           title: "Câmpuri obligatorii",
@@ -910,7 +931,7 @@ export default function RaportPage({ params }: { params: Promise<{ id: string }>
         descriereInterventie: paidDraft ? paidFields.descriereInterventie : tichet?.descriereInterventie || "",
         cauzaPrincipalaDefectId,
         cauzaPrincipalaDefect: failureCauseLabel,
-        statusEchipament: tichet?.statusEchipament || "Funcțional",
+        statusEchipament: tichet?.statusEchipament || statusEchipament || defaultEquipmentStatus(tichet),
         necesitaOferta: Boolean(tichet?.necesitaOferta),
         comentariiOferta: tichet?.necesitaOferta ? tichet?.comentariiOferta || "" : "",
         imaginiDefecte: Array.isArray(tichet?.imaginiDefecte) ? tichet.imaginiDefecte : [],
@@ -2133,6 +2154,32 @@ export default function RaportPage({ params }: { params: Promise<{ id: string }>
                 <Separator />
 
         
+                {asksEquipmentStatus && (
+                  <>
+                    <div className="space-y-2">
+                      <Label htmlFor="statusEchipament">Status echipament *</Label>
+                      <Select
+                        value={statusEchipament}
+                        onValueChange={setStatusEchipament}
+                        disabled={isSubmitting || isFinalizingLater}
+                      >
+                        <SelectTrigger id="statusEchipament">
+                          <SelectValue placeholder="Selectați statusul echipamentului" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {EQUIPMENT_STATES.map((status) => (
+                            <SelectItem key={status} value={status}>
+                              {status}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+
+                    <Separator />
+                  </>
+                )}
+
                 {asksFailureCause(tichet) && (
                   <>
                     <div className="space-y-2">

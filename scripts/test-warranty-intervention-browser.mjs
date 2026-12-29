@@ -106,7 +106,7 @@ async function fixture(extra={}) {
   await page.goto('https://warranty.test/work')
   await mount(page,{id:'warranty-work',tipLucrare:'Intervenție în garanție',statusLucrare:'În lucru',
     updatedAt:{seconds:1792490000,nanoseconds:123456789},
-    descriereInterventie:'Intervenție efectuată',cauzaPrincipalaDefectId:'cause',cauzaPrincipalaDefect:'Uzură',...extra})
+    descriereInterventie:'Intervenție efectuată',statusEchipament:'Funcțional',cauzaPrincipalaDefectId:'cause',cauzaPrincipalaDefect:'Uzură',...extra})
   return page
 }
 async function choose(page,label) {
@@ -187,6 +187,33 @@ try {
   await expect.poll(()=>ordinary.evaluate(()=>window.calls.routes.length)).toBe(1)
   assert.equal(await ordinary.evaluate(()=>window.calls.commands[0].payload.tehnicianGarantieDecizie),undefined)
   checks++; await ordinary.close()
+
+  // The status is never preselected: a plain save goes through without it, the report does not.
+  const status=await fixture({tipLucrare:'Intervenție contra cost',statusEchipament:undefined})
+  const picker=status.locator('#statusEchipament')
+  await expect(status.getByText('Status echipament *',{exact:true})).toBeVisible()
+  await expect(picker).toHaveText('Selectați statusul echipamentului')
+  await status.getByRole('button',{name:'Salvează',exact:true}).click()
+  await expect.poll(()=>status.evaluate(()=>window.calls.commands.length)).toBe(1)
+  assert.equal(await status.evaluate(()=>window.calls.commands[0].payload.statusEchipament),'')
+  await report(status)
+  await expect.poll(()=>status.evaluate(()=>window.calls.toasts.at(-1)?.description)).toBe('Selectați statusul echipamentului.')
+  assert.deepEqual(await status.evaluate(()=>[window.calls.attempts,window.calls.routes.length]),[1,0])
+  // Nothing was edited since the save, so a reload finds no draft; a chosen status is one.
+  await status.reload(); await mount(status)
+  await expect(picker).toHaveText('Selectați statusul echipamentului')
+  assert.equal(await status.evaluate(()=>window.calls.toasts.length),0)
+  await picker.click(); await status.getByRole('option',{name:'Nefuncțional',exact:true}).click()
+  await expect(picker).toHaveText('Nefuncțional')
+  await expect.poll(()=>status.evaluate(async()=>(await window.draftApi.read('demo-warranty:tech:warranty-work'))?.values.statusEchipament)).toBe('Nefuncțional')
+  await status.screenshot({path:'/tmp/fom-conflict-check/status-chosen.png',fullPage:true})
+  const statusSeed=await status.evaluate(()=>window.seed)
+  await status.reload(); await mount(status,statusSeed)
+  await expect(picker).toHaveText('Nefuncțional')
+  await report(status)
+  await expect.poll(()=>status.evaluate(()=>window.calls.routes.length)).toBe(1)
+  assert.equal(await status.evaluate(()=>window.serverWork.statusEchipament),'Nefuncțional')
+  checks++; await status.close()
 
   const conflict=await fixture({tehnicianGarantieDecizie:'confirma'})
   await conflict.locator('#descriereInterventie').fill('Ciornă locală păstrată')

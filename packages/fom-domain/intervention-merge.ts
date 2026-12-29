@@ -27,13 +27,19 @@ export const interventionLabels: Record<string, string> = {
 const LIST_KEYS = ["imaginiDefecte", "products", "reportManualRecipients"];
 const FLAG_KEYS = ["necesitaOferta", "tehnicianConfirmaGarantie"];
 
+/**
+ * The equipment status is never preselected: the technician chooses it. A revision has no such
+ * field on its form, so its report keeps sending «Funcțional».
+ */
+export const defaultEquipmentStatus = (work: Work) => work.tipLucrare === "Revizie" ? "Funcțional" : "";
+
 // Defaults match the form, so untouched empty fields are not mistaken for edits.
 export function interventionValues(work: Work, groups: InterventionGroups = interventionGroups): Work {
   const result: Work = {};
   for (const key of Object.values(groups).flat()) {
     result[key] = work[key] ?? (LIST_KEYS.includes(key) ? [] :
       FLAG_KEYS.includes(key) ? false :
-      key === "statusEchipament" ? "Funcțional" : "");
+      key === "statusEchipament" ? defaultEquipmentStatus(work) : "");
   }
   if ("tehnicianGarantieDecizie" in result && !result.tehnicianGarantieDecizie && work.tehnicianConfirmaGarantie === true)
     result.tehnicianGarantieDecizie = "confirma";

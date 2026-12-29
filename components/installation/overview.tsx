@@ -219,7 +219,9 @@ export function InstallationEquipmentList({
               <div className="min-w-0">
                 <p className="break-words font-semibold">{e.name}</p>
                 <p className="mt-1 break-words text-sm text-muted-foreground">
-                  Model: {e.model || "—"} · Cod: {e.code || "—"}
+                  Model: {e.model || "—"}
+                  {/* The technician reads the code from the label, or asks the dispatcher. */}
+                  {canGenerateQr && <> · Cod: {e.code || "—"}</>}
                 </p>
                 <div className="mt-2">
                   <StatusBadge

@@ -2129,11 +2129,11 @@ export default function LucrarePage({ params }: { params: Promise<{ id: string }
               </Button>
             )}
 
-          {/* Tehnician: verifică istoricul echipamentului (după echipamentCod) */}
+          {/* Tehnician: istoricul echipamentului, cerut după tichet, ca să nu apară codul echipamentului */}
           {role === "tehnician" && lucrare?.echipamentCod && (
             <Button asChild variant="outline">
               <Link
-                href={`/dashboard/istoric-interventii/echipament?cod=${encodeURIComponent(String(lucrare.echipamentCod))}`}
+                href={`/dashboard/istoric-interventii/echipament?tichet=${encodeURIComponent(String(lucrare.id || paramsId))}`}
               >
                 <History className="mr-2 h-4 w-4" /> Vezi istoric
               </Link>

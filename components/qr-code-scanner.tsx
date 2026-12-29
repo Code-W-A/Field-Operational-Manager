@@ -1042,7 +1042,7 @@ export function QRCodeScanner({
       <div className="p-4 border rounded-lg mt-4">
         <h3 className="text-lg font-medium mb-2">Introducere manuală cod</h3>
         <p className="text-sm text-muted-foreground mb-4">
-          Introduceți codul unic al echipamentului pentru verificare.
+          Scrieți codul de pe eticheta echipamentului. Dacă eticheta lipsește, sunați dispecerul.
         </p>
 
         <Form {...form}>
