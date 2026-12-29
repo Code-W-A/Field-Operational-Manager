@@ -1,4 +1,4 @@
-import { FieldValue } from "firebase-admin/firestore"
+import { FieldValue, Timestamp } from "firebase-admin/firestore"
 import { adminDb } from "@/lib/firebase/admin"
 
 export type EmailEventType =
@@ -33,10 +33,13 @@ export interface EmailEventServer {
   updatedAt?: any
 }
 
+/** Times and the database's own markers are values: taken apart as objects they were saved empty, `{}`. */
+const isWholeValue = (input: any) => input instanceof FieldValue || input instanceof Timestamp || input instanceof Date
+
 function stripUndefinedDeep(input: any): any {
   if (input === null || input === undefined) return input
   if (Array.isArray(input)) return input.map(stripUndefinedDeep).filter((v) => v !== undefined)
-  if (typeof input !== "object") return input
+  if (typeof input !== "object" || isWholeValue(input)) return input
   const out: any = {}
   for (const [k, v] of Object.entries(input)) {
     if (v === undefined) continue
@@ -91,7 +94,9 @@ function deepMergeRecord(existing: Record<string, any> | undefined, patch: Recor
       !Array.isArray(prev) &&
       typeof v === "object" &&
       v !== null &&
-      !Array.isArray(v)
+      !Array.isArray(v) &&
+      !isWholeValue(prev) &&
+      !isWholeValue(v)
     ) {
       base[k] = deepMergeRecord(prev as Record<string, any>, v as Record<string, any>)
     } else {

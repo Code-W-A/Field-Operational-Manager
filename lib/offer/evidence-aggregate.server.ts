@@ -11,6 +11,16 @@ import {
 import { OFFER_EVENTS_COLLECTION } from "@/lib/offer/offer-events.server"
 
 const DEDUP_WINDOW_MS = 5000
+/** Between starting an e-mail and marking on the ticket that it failed. */
+const SAME_FAILURE_MS = 2 * 60_000
+
+/** An e-mail with one of these states did not leave, or nobody knows if it did. */
+const UNSENT_EMAIL_LABELS: Record<string, string> = {
+  failed: "Trimitere ofertă eșuată",
+  bounced: "Trimitere ofertă eșuată",
+  skipped: "Trimitere ofertă eșuată",
+  queued: "Trimitere ofertă neconfirmată",
+}
 
 function toIso(value: unknown): string | null {
   if (!value) return null
@@ -63,9 +73,12 @@ function preferTimelineItem(a: OfferEvidenceTimelineItem, b: OfferEvidenceTimeli
   return a
 }
 
-function labelForType(type: string): string {
-  return OFFER_EVENT_LABELS[type] || type
+function labelFor(type: string, status: unknown): string {
+  return (type === "OFFER_EMAIL_SENT" && UNSENT_EMAIL_LABELS[String(status)]) || OFFER_EVENT_LABELS[type] || type
 }
+
+const isSentEmail = (item: OfferEvidenceTimelineItem) =>
+  item.type === "OFFER_EMAIL_SENT" && !UNSENT_EMAIL_LABELS[String(item.available.status)]
 
 function legacyItem(params: {
   id: string
@@ -85,7 +98,7 @@ function legacyItem(params: {
   return {
     id: params.id,
     type: params.type,
-    label: labelForType(String(params.type)),
+    label: labelFor(String(params.type), params.available.status),
     at,
     dataTier: "legacy",
     available: params.available,
@@ -100,7 +113,7 @@ function completeItemFromEvent(docId: string, data: Record<string, unknown>): Of
   return {
     id: `offerEvents/${docId}`,
     type,
-    label: labelForType(type),
+    label: labelFor(type, data.status),
     at: toIso(data.createdAt) || toIso(data.eventAt),
     dataTier: "complete",
     available: {
@@ -131,7 +144,8 @@ function dedupeTimeline(items: OfferEvidenceTimelineItem[]): OfferEvidenceTimeli
 
   for (const item of sorted) {
     const duplicate = kept.find((existing) => {
-      if (existing.type !== item.type) return false
+      // The label too: an e-mail that failed is not the one sent right after it.
+      if (existing.type !== item.type || existing.label !== item.label) return false
       const existingMs = toMs(existing.at)
       const itemMs = toMs(item.at)
       const sameMessageId = sameAvailableString(existing, item, "messageId")
@@ -186,7 +200,7 @@ function buildPackWarnings(params: {
 }) {
   const warnings: string[] = []
   const hasComplete = params.timeline.some((item) => item.dataTier === "complete")
-  const hasSent = params.timeline.some((item) => item.type === "OFFER_EMAIL_SENT")
+  const hasSent = params.timeline.some(isSentEmail)
   const hasAccepted = params.timeline.some((item) => item.type === "OFFER_ACCEPTED")
 
   if (!hasComplete) warnings.push("Dosarul este reconstruit doar din date istorice; lipsesc metadatele tehnice noi.")
@@ -202,8 +216,14 @@ function buildPackWarnings(params: {
   return warnings
 }
 
-function buildSummaryFromWork(work: Record<string, unknown>): OfferEvidenceSummary {
-  const lastOfferEmail = (work.lastOfferEmail || {}) as Record<string, unknown>
+/** `timeline` is newest first. */
+function buildSummaryFromWork(work: Record<string, unknown>, timeline: OfferEvidenceTimelineItem[]): OfferEvidenceSummary {
+  let lastOfferEmail = (work.lastOfferEmail || {}) as Record<string, unknown>
+  if (UNSENT_EMAIL_LABELS[String(lastOfferEmail.status)]) {
+    // On the ticket a failed e-mail takes the place of the one that left before it.
+    const sent = timeline.find(isSentEmail)
+    lastOfferEmail = { sentAt: sent?.at, to: sent?.available.to, messageId: sent?.available.messageId }
+  }
   const offerResponse = (work.offerResponse || {}) as Record<string, unknown>
   const acceptedSnapshot = (work.acceptedOfferSnapshot || work.offerActionSnapshot || null) as Record<string, unknown> | null
 
@@ -341,7 +361,8 @@ export async function buildLucrariEvidencePack(lucrareId: string): Promise<Offer
           legacyItem({
             id: `emailEvents/${doc.id}`,
             type: "OFFER_EMAIL_SENT",
-            at: data.createdAt || data.updatedAt,
+            // `createdAt` was saved empty, `{}`, for most of 2026; the database still knows when it made the record.
+            at: toIso(data.createdAt) || doc.createTime,
             available: {
               to: data.to,
               subject: data.subject,
@@ -356,19 +377,21 @@ export async function buildLucrariEvidencePack(lucrareId: string): Promise<Offer
 
   if (work.lastOfferEmail) {
     const last = work.lastOfferEmail as Record<string, unknown>
-    timeline.push(
-      legacyItem({
-        id: "lastOfferEmail",
-        type: "OFFER_EMAIL_SENT",
-        at: last.sentAt,
-        available: {
-          to: last.to,
-          status: last.status,
-          messageId: last.messageId,
-        },
-        sourceRefs: [`lucrari/${lucrareId}.lastOfferEmail`],
-      }),
-    )
+    const item = legacyItem({
+      id: "lastOfferEmail",
+      type: "OFFER_EMAIL_SENT",
+      at: last.sentAt,
+      available: {
+        to: last.to,
+        status: last.status,
+        messageId: last.messageId,
+      },
+      sourceRefs: [`lucrari/${lucrareId}.lastOfferEmail`],
+    })
+    // A failed e-mail has no messageId to be recognised by, and the server may take long to refuse it.
+    const recorded = !isSentEmail(item) && timeline.some((other) =>
+      other.type === item.type && other.label === item.label && Math.abs((toMs(other.at) || 0) - (toMs(item.at) || 0)) <= SAME_FAILURE_MS)
+    if (!recorded) timeline.push(item)
   }
 
   if (auditSnap) {
@@ -477,7 +500,7 @@ export async function buildLucrariEvidencePack(lucrareId: string): Promise<Offer
 
   const acceptedSnapshot = (work.acceptedOfferSnapshot || null) as Record<string, unknown> | null
   const deduped = dedupeTimeline(timeline)
-  const summary = buildSummaryFromWork(work)
+  const summary = buildSummaryFromWork(work, deduped)
   const integrity = buildIntegrity(deduped)
   const warnings = [...buildPackWarnings({ timeline: deduped, acceptedAt: summary.acceptedAt, acceptedSnapshot, sentAt: summary.sentAt }), ...integrity.warnings]
 

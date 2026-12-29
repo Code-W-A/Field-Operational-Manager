@@ -22,6 +22,7 @@ import { Trash2, CheckSquare, Square } from "lucide-react"
 import { deleteLogsBefore, deleteLogsByIds } from "@/lib/firebase/firestore"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import type { EmailEvent } from "@/lib/firebase/firestore"
+import { readMissingEmailTimes, withEmailTimes } from "@/lib/email/email-event-times"
 import { UniversalSearch } from "@/components/universal-search"
 import { ColumnSelectionButton } from "@/components/column-selection-button"
 import { ColumnSelectionModal } from "@/components/column-selection-modal"
@@ -75,6 +76,7 @@ export default function Loguri() {
   const [isCrmDetailsOpen, setIsCrmDetailsOpen] = useState(false)
   const [emailEvents, setEmailEvents] = useState<EmailEvent[]>([])
   const [emailFiltered, setEmailFiltered] = useState<EmailEvent[]>([])
+  const [emailTimesMissing, setEmailTimesMissing] = useState(false)
   const [emailFilters, setEmailFilters] = useState<FilterOption[]>([])
   const [emailSearchText, setEmailSearchText] = useState("")
   const [isEmailFilterModalOpen, setIsEmailFilterModalOpen] = useState(false)
@@ -126,6 +128,8 @@ export default function Loguri() {
   // Persistența tabelului
   const { loadSettings, saveFilters, saveColumnVisibility, saveSorting, saveSearchText } = useTablePersistence("loguri")
   const emailPersistence = useTablePersistence("loguri-email")
+  // The object above is a new one at every render: an effect that depends on it never stops.
+  const loadEmailSettings = emailPersistence.loadSettings
 
   // Detectăm dacă suntem pe un dispozitiv mobil
   const isMobile = useMediaQuery("(max-width: 768px)")
@@ -172,9 +176,11 @@ export default function Loguri() {
     const fetchEmailEvents = async () => {
       try {
         const q = query(collection(db, "emailEvents"), orderBy("createdAt", "desc"))
-        const qs = await getDocs(q)
-        const events: EmailEvent[] = []
-        qs.forEach((d) => events.push({ id: d.id, ...(d.data() as any) }))
+        const [qs, times] = await Promise.all([getDocs(q), readMissingEmailTimes().catch(() => null)])
+        const recorded: EmailEvent[] = []
+        qs.forEach((d) => recorded.push({ id: d.id, ...(d.data() as any) }))
+        const events = withEmailTimes(recorded, times || {})
+        setEmailTimesMissing(!times)
         setEmailEvents(events)
         setEmailFiltered(events)
       } catch (e) {
@@ -290,10 +296,10 @@ export default function Loguri() {
 
   // Load persisted settings for email tab
   useEffect(() => {
-    const saved = emailPersistence.loadSettings()
+    const saved = loadEmailSettings()
     if (saved.activeFilters) setEmailFilters(saved.activeFilters)
     if (saved.searchText) setEmailSearchText(saved.searchText)
-  }, [emailPersistence])
+  }, [loadEmailSettings])
 
   // Recompute filtered email events on changes
   useEffect(() => {
@@ -1485,6 +1491,11 @@ export default function Loguri() {
                 onApplyFilters={(filters) => { setEmailFilters(filters); emailPersistence.saveFilters(filters) }}
                 onResetFilters={() => { setEmailFilters([]); emailPersistence.saveFilters([]) }}
               />
+              {emailTimesMissing && (
+                <p className="px-4 text-sm text-amber-800 sm:px-0">
+                  Data unor e-mailuri nu a putut fi citită, iar ordinea lor poate fi greșită. Reîncarcă pagina.
+                </p>
+              )}
               {emailFiltered.length === 0 ? (
                 <p className="text-sm text-muted-foreground">Nu există evenimente de email.</p>
               ) : (
@@ -1504,7 +1515,7 @@ export default function Loguri() {
                           <span className="text-xs text-muted-foreground">{(ev as any)?.createdAt?.toDate ? (ev as any).createdAt.toDate().toLocaleString('ro-RO') : '-'}</span>
                         </div>
                         <div className="grid grid-cols-1 gap-1 text-sm">
-                          {ev.lucrareId && <div>Tichet: <span className="font-mono">{ev.lucrareIdddd}</span></div>}
+                          {ev.lucrareId && <div>Tichet: <span className="font-mono">{ev.lucrareId}</span></div>}
                           {ev.clientId && <div>ClientID: <span className="font-mono text-xs">{ev.clientId}</span></div>}
                           {Array.isArray(ev.to) && ev.to.length > 0 && <div>Către: <span className="truncate inline-block max-w-full align-top">{ev.to.join(', ')}</span></div>}
                           {Array.isArray((ev as any).cc) && (ev as any).cc.length > 0 && <div>CC: <span className="truncate inline-block max-w-full align-top">{(ev as any).cc.join(', ')}</span></div>}
@@ -1557,7 +1568,7 @@ export default function Loguri() {
                       {(selectedEmailEvent as any).provider && <Badge variant="outline">{(selectedEmailEvent as any).provider}</Badge>}
                     </div>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                      <div><span className="text-muted-foreground">Tichet:</span> <span className="font-mono">{selectedEmailEvent.lucrareIdd || "-"}</span></div>
+                      <div><span className="text-muted-foreground">Tichet:</span> <span className="font-mono">{selectedEmailEvent.lucrareId || "-"}</span></div>
                       <div><span className="text-muted-foreground">ClientID:</span> <span className="font-mono">{selectedEmailEvent.clientId || "-"}</span></div>
                       <div className="sm:col-span-2"><span className="text-muted-foreground">Către:</span> {(selectedEmailEvent.to || []).join(", ") || "-"}</div>
                       <div className="sm:col-span-2"><span className="text-muted-foreground">CC:</span> {((selectedEmailEvent as any).cc || []).join(", ") || "-"}</div>
@@ -1827,11 +1838,11 @@ export default function Loguri() {
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                       <div>
                         <span className="text-muted-foreground">Tichet:</span>{" "}
-                        <span className="font-mono">{selectedOfferError.lucrareIdd || "-"}</span>
+                        <span className="font-mono">{selectedOfferError.lucrareId || "-"}</span>
                       </div>
                       <div>
                         <span className="text-muted-foreground">Număr:</span>{" "}
-                        <span>{selectedOfferError.nrLucraree || "-"}</span>
+                        <span>{selectedOfferError.nrLucrare || "-"}</span>
                       </div>
                       <div className="sm:col-span-2">
                         <span className="text-muted-foreground">Client:</span> {selectedOfferError.client || "-"}
