@@ -9,9 +9,9 @@ import { useFloatingDialog } from "@/components/ui/floating-dialog"
 import type { ProductItem } from "@/components/product-table-form"
 import { toast } from "@/hooks/use-toast"
 import { cn } from "@/lib/utils"
+import { sendsByVersion, type DocumentKind } from "@/lib/work-documents/document-sends"
 import { discountPercent } from "@/lib/work-documents/shared"
-
-type DocumentKind = "offer" | "deviz"
+import { OtherSends, SendsUnavailable, VersionSends, type DocumentSendsState } from "./document-sends"
 
 // Mark and colour as on the ticket page, where the two documents have a card each.
 const TEXT = {
@@ -78,6 +78,8 @@ interface DocumentEditorWindowProps {
   download: Action
   send: Omit<Action, "label">
   history: VersionHistoryProps
+  /** The e-mails the document left with. */
+  sent: DocumentSendsState
   children: ReactNode
 }
 
@@ -100,11 +102,13 @@ export function DocumentEditorWindow({
   download,
   send,
   history,
+  sent,
   children,
 }: DocumentEditorWindowProps) {
   const floating = useFloatingDialog(open)
   const windowRef = useRef<HTMLDivElement>(null)
   const text = TEXT[kind]
+  const { byVersion, other } = sendsByVersion(history.versions, sent.sends)
   const close = () => {
     if (busy) return
     if (onDiscard) toast({ title: "Modificări nesalvate", description: "Rămân în editor, doar pe acest dispozitiv, până le salvați." })
@@ -141,11 +145,15 @@ export function DocumentEditorWindow({
           <div className="space-y-4 overscroll-contain p-4 sm:p-6 lg:col-span-2 lg:overflow-y-auto">{children}</div>
           <div className="space-y-3 overscroll-contain border-t bg-slate-50/40 p-4 sm:p-6 lg:overflow-y-auto lg:border-l lg:border-t-0">
             <div className="text-sm font-medium">{text.history}</div>
+            <SendsUnavailable from={sent} />
             <VersionHistory
               {...history}
+              savedBy={kind === "offer" ? "Salvată de" : "Salvat de"}
+              renderSends={(index) => <VersionSends kind={kind} from={sent} sends={byVersion[index]} />}
               onRestore={(index) => { if (mayLoseChanges()) history.onRestore(index) }}
               busy={busy}
             />
+            <OtherSends kind={kind} from={sent} sends={other} />
           </div>
         </div>
 
@@ -182,6 +190,8 @@ export function DocumentEditorWindow({
 }
 
 function VersionHistory({
+  savedBy,
+  renderSends,
   versions,
   downloadingIndex,
   onDownload,
@@ -190,7 +200,7 @@ function VersionHistory({
   rejectedAt,
   rejectionReason,
   busy,
-}: VersionHistoryProps & { busy: boolean }) {
+}: VersionHistoryProps & { savedBy: string; renderSends: (index: number) => ReactNode; busy: boolean }) {
   const [viewIndex, setViewIndex] = useState<number | null>(null)
   const small = { size: "sm", className: "h-8 px-2.5 text-xs" } as const
 
@@ -225,10 +235,11 @@ function VersionHistory({
                   </Badge>
                 )}
                 <div className="text-xs text-muted-foreground">
-                  {version.savedBy || "-"} • Total: {Number(version.total || 0).toFixed(2)} lei
+                  {savedBy} {version.savedBy || "-"} • Total: {Number(version.total || 0).toFixed(2)} lei
                 </div>
+                {renderSends(index)}
               </div>
-              <div className="ml-auto flex gap-1.5">
+              <div className="ml-auto flex flex-wrap justify-end gap-1.5">
                 <Button {...small} variant="outline" onClick={() => setViewIndex(index)}>Vizualizează</Button>
                 <Button {...small} variant="outline" onClick={() => onDownload(index)} disabled={busy}>
                   <Download className="mr-1 h-3.5 w-3.5" />

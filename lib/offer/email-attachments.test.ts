@@ -104,11 +104,22 @@ test("CRM draft round trip, removal and actual issue route attach original bytes
 test("ticket send resolves the saved snapshot attachments and blocks missing files/PDF", async () => {
   reset(); const ctx = { kind: "ticket", id: "ticket-test" }
   const attachment = await uploaded(ctx, "desen.dwg", Buffer.from("CAD bytes"))
-  state.records["lucrari/ticket-test"].offerActionSnapshot = { products: [{ name: "Motor", um: "buc", quantity: 1, price: 100 }], conditions: ["Plata: avans", "Livrare: 2 zile", "Instalare: 1 zi"], vat: 21, adjustmentPercent: 0, emailAttachments: [attachment] }
+  state.records["lucrari/ticket-test"].offerActionSnapshot = { savedAt: "2026-12-18T15:23:12.000Z", products: [{ name: "Motor", um: "buc", quantity: 1, price: 100 }], conditions: ["Plata: avans", "Livrare: 2 zile", "Instalare: 1 zi"], vat: 21, adjustmentPercent: 0, emailAttachments: [attachment] }
   const body = { lucrareId: "ticket-test", type: "OFFER", to: ["client@example.test"], subject: "Oferta", attachments: [{ filename: "oferta.pdf", content: Buffer.from("%PDF test").toString("base64") }] }
   const route = await ticketSend
   assert.equal((await route.POST(request(body))).status, 200)
   assert.equal(state.mails[0].attachments[1].content.toString(), "CAD bytes")
+  assert.deepEqual(state.mails[0].metaExtra, { versionSavedAt: "2026-12-18T15:23:12.000Z" })
+  state.mails = []
+  // The deviz tells its version itself; a page opened before the update does not. An offer cannot choose another one.
+  for (const [change, metaExtra] of [
+    [{ type: "DEVIZ", versionSavedAt: "2026-12-19T10:00:00.000Z" }, { versionSavedAt: "2026-12-19T10:00:00.000Z" }],
+    [{ type: "DEVIZ" }, undefined], [{ type: "DEVIZ", versionSavedAt: { a: 1 } }, undefined],
+    [{ versionSavedAt: "alta" }, { versionSavedAt: "2026-12-18T15:23:12.000Z" }],
+  ] as any[]) {
+    assert.equal((await route.POST(request({ ...body, ...change }))).status, 200)
+    assert.deepEqual(state.mails.pop().metaExtra, metaExtra)
+  }
   state.mails = []
   assert.equal((await route.POST(request({ ...body, attachments: [] }))).status, 400)
   state.objects = {}

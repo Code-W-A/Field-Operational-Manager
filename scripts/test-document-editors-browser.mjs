@@ -158,12 +158,21 @@ const UNSAVED = { offer: 'Salvați modificările înainte de trimiterea ofertei.
 const NAME = 'Denumire produs sau serviciu'
 
 /** A page with the ticket behind the editors. `work` and `changes` alter the ticket and the simulated services. */
-async function ticket({ viewport = DESKTOP, work = {}, changes = {} } = {}) {
+async function ticket({ viewport = DESKTOP, work = {}, changes = {}, sends = {} } = {}) {
   const page = await browser.newPage({ viewport, ...(viewport === PHONE && { isMobile: true, hasTouch: true }) })
   page.problems = []
   page.on('pageerror', error => page.problems.push(error.message))
   page.on('console', message => { if (['error', 'warning'].includes(message.type())) page.problems.push(message.text()) })
   await page.route('**/api/**', route => route.fulfill({ json: { success: true, acceptUrl: 'https://example.test/a', rejectUrl: 'https://example.test/r', messageId: '<test@example.test>' } }))
+  // Whether each version left by e-mail: `sends` can be changed while the page is open; null = cannot be read.
+  page.sends = sends
+  page.sendReads = 0
+  await page.route('**/document-sends?*', async route => {
+    page.sendReads++
+    const answer = page.sends
+    await new Promise(resolve => setTimeout(resolve, 30))
+    return answer ? route.fulfill({ json: { complete: true, sends: [], ...answer } }) : route.fulfill({ json: {} })
+  })
   await page.addInitScript(values => Object.assign(window, values), { changes, workChanges: work })
   await page.goto(`http://127.0.0.1:${server.address().port}`)
   await page.getByRole('tab', { name: 'Detalii' }).waitFor()
@@ -251,6 +260,114 @@ const scenarios = {
         await done(page)
       }
       expect(places[0], `ofertă față de deviz, ${viewport.width}, ${sent ? 'trimise' : 'netrimise'}`).toEqual(places[1])
+    }
+  },
+
+  'istoricul spune la fiecare versiune dacă a fost trimisă, când, de cine și către cine': async () => {
+    const send = (at, changes) => ({ at, status: 'sent', to: ['client@example.test'], by: 'Dispecer Test', versionSavedAt: null, ...changes })
+    const V1 = '2026-12-22T13:30:47.000Z', V2 = '2026-12-22T13:31:45.000Z'
+    for (const viewport of [DESKTOP, LAPTOP, PHONE]) {
+      const places = []
+      for (const kind of KINDS) {
+        const sent = kind === 'offer' ? 'Trimisă' : 'Trimis', unsent = kind === 'offer' ? 'Netrimisă' : 'Netrimis'
+        const page = await ticket({ viewport })
+        const rows = window_ => window_.getByRole('button', { name: 'Restaurează' }).locator('xpath=ancestor::div[contains(@class,"p-3")][1]')
+        const show = async sends => {
+          page.sends = sends
+          const window_ = await open(page, kind)
+          await expect(window_.getByText('Se verifică trimiterea...')).toHaveCount(0)
+          return window_
+        }
+        const shot = name => page.screenshot({ path: path.join(SHOTS, `trimiteri-${kind}-${viewport.width}-${name}.png`) })
+        const close = async window_ => { await button(window_, 'Închide').click(); await expect(window_).toHaveCount(0) }
+
+        // Saved only: the name and the date are of the saving, and nothing left.
+        let window_ = await show({})
+        await expect(rows(window_).getByText(unsent, { exact: true })).toHaveCount(2)
+        await expect(rows(window_).last()).toContainText(`${kind === 'offer' ? 'Salvată' : 'Salvat'} de Dispecer Test • Total: 2280.00 lei`)
+        await expect(window_.getByText(sent, { exact: true })).toHaveCount(0)
+        await rows(window_).last().scrollIntoViewIfNeeded()
+        await shot('netrimis')
+        await close(window_)
+
+        // Sent twice, after a failed one; the older version never left.
+        window_ = await show({ sends: [
+          send('2026-12-23T08:05:00.000Z', { by: 'Alin Ionescu', to: ['client@example.test', 'o.adresa.foarte.lunga.de.contabilitate@client-cu-nume-lung.example.test'] }),
+          send('2026-12-22T13:40:00.000Z'), send('2026-12-22T13:39:00.000Z', { status: 'failed' }),
+        ] })
+        await expect(rows(window_).first().getByText(unsent, { exact: true })).toBeVisible()
+        const latest = rows(window_).last().getByRole('listitem')
+        await expect(latest).toHaveCount(3)
+        await expect(latest.nth(0)).toHaveText(new RegExp(`^\\s*${sent}\\s*23\\.12\\.2026, 10:05 de Alin Ionescu, către client@example\\.test, o\\.adresa\\.foarte\\.lunga`))
+        await expect(latest.nth(1)).toContainText('22.12.2026, 15:40 de Dispecer Test, către client@example.test')
+        await expect(latest.nth(2)).toContainText('Trimitere eșuată')
+        await expect(rows(window_).last().getByText(unsent, { exact: true })).toHaveCount(0)
+        await rows(window_).last().scrollIntoViewIfNeeded()
+        // Nothing sticks out of the history, however long the address.
+        expect(await rows(window_).evaluateAll(list => list.filter(row => row.scrollWidth > row.clientWidth).length), `${kind} ${viewport.width}`).toBe(0)
+        expect(await badButtons(window_), `${kind} ${viewport.width}`).toEqual([])
+        await shot('trimis')
+        if (viewport !== PHONE) places.push(await layout(window_))
+        await close(window_)
+
+        // Without an author, unfinished, before the kept versions, and sends that were not recorded.
+        window_ = await show({ complete: false, sends: [send('2026-12-22T14:00:00.000Z', { by: null, versionSavedAt: V1 }), send('2026-12-22T13:31:00.000Z', { status: 'pending' }), send('2026-11-02T09:00:00.000Z')] })
+        await expect(rows(window_).first()).toContainText('16:00, expeditor neînregistrat, către client@example.test')
+        await expect(rows(window_).first()).toContainText('Trimitere neconfirmată')
+        await expect(rows(window_).last()).toContainText('Fără date despre trimitere')
+        await expect(window_.getByText(unsent, { exact: true })).toHaveCount(0)
+        await expect(window_.getByText('Trimiteri dinaintea versiunilor păstrate')).toBeVisible()
+        await rows(window_).last().scrollIntoViewIfNeeded()
+        await shot('vechi')
+        await close(window_)
+
+        // Not known is never told as unsent.
+        window_ = await show(null)
+        await expect(window_.getByText('Nu s-a putut verifica trimiterea.')).toBeVisible()
+        await expect(window_.getByText(unsent, { exact: true })).toHaveCount(0)
+        await shot('eroare')
+        page.sends = { sends: [send('2026-12-22T14:00:00.000Z', { versionSavedAt: V2 })] }
+        await button(window_, 'Reîncearcă').click()
+        await expect(rows(window_).last().getByText(sent, { exact: true })).toBeVisible()
+        await expect(window_.getByText('Nu s-a putut verifica trimiterea.')).toHaveCount(0)
+        await done(page)
+      }
+      expect(places[0], `ofertă față de deviz, ${viewport.width}`).toEqual(places[1])
+    }
+  },
+
+  'trimis din editor: istoricul arată pe loc trimiterea sau eșecul ei, iar versiunea nouă e netrimisă': async () => {
+    for (const kind of KINDS) {
+      const sent = kind === 'offer' ? 'Trimisă' : 'Trimis', unsent = kind === 'offer' ? 'Netrimisă' : 'Netrimis'
+      const page = await ticket()
+      const mails = []
+      let refused = true
+      await page.route('**/api/users/invite', route => {
+        const mail = route.request().postDataJSON()
+        mails.push(mail)
+        const entry = { at: new Date().toISOString(), status: refused ? 'failed' : 'sent', to: mail.to, by: 'Dispecer Test', versionSavedAt: mail.versionSavedAt ?? null }
+        page.sends = { sends: [entry, ...(page.sends.sends || [])] }
+        return refused ? route.fulfill({ status: 500, json: { error: 'Eroare trimitere email' } }) : route.fulfill({ json: { success: true, messageId: '<test@example.test>' } })
+      })
+      const window_ = await open(page, kind)
+      const latest = window_.getByRole('button', { name: 'Restaurează' }).last().locator('xpath=ancestor::div[contains(@class,"p-3")][1]')
+      await expect(latest.getByText(unsent, { exact: true })).toBeVisible()
+      await button(window_, SEND[kind]).click()
+      await expect(latest.getByText('Trimitere eșuată')).toBeVisible()
+      await expect(latest.getByText(sent, { exact: true })).toHaveCount(0)
+      refused = false
+      await button(window_, SEND[kind]).click()
+      await expect(latest.getByText(sent, { exact: true })).toBeVisible()
+      await expect(latest.getByRole('listitem')).toHaveCount(2)
+      if (kind === 'deviz') expect(mails.at(-1).versionSavedAt).toBe('2026-12-22T13:31:45.000Z')
+      expect(page.sendReads).toBe(3)
+      if (kind === 'offer') await button(window_, 'Începe versiune nouă').click()
+      await window_.getByPlaceholder(NAME).last().fill('Altă piesă')
+      await button(window_, 'Salvează').click()
+      await expect(window_.getByRole('button', { name: 'Restaurează' })).toHaveCount(3)
+      await expect(latest.getByText(unsent, { exact: true })).toBeVisible()
+      page.problems = page.problems.filter(text => !/500|Trimitere ofertă eșuată|Eroare la trimiterea devizului/.test(text))
+      await done(page)
     }
   },
 

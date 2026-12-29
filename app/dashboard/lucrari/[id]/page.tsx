@@ -31,6 +31,8 @@ import { Badge } from "@/components/ui/badge"
 import { Label } from "@/components/ui/label"
 import { OfferEditorDialog } from "./offer-editor-dialog"
 import { DevizEditorDialog } from "./deviz-editor-dialog"
+import { OtherSends, SendsUnavailable, VersionSends, useDocumentSends } from "./document-sends"
+import { sendsByVersion } from "@/lib/work-documents/document-sends"
 import { useTicketTexts } from "./use-ticket-texts"
 import { DownloadHistory } from "@/components/download-history"
 import { OfferEvidencePanel } from "@/components/offer/offer-evidence-panel"
@@ -375,6 +377,12 @@ export default function LucrarePage({ params }: { params: Promise<{ id: string }
   const [loadingReinterventii, setLoadingReinterventii] = useState(false)
   const displayWork = lucrare?.id === paramsId ? lucrare : null
   const revisionNotes = useRevisionCardNotes(paramsId, displayWork?.tipLucrare, role)
+  const offerSends = useDocumentSends(
+    "offer",
+    paramsId,
+    isAdminOrDispatcher && Boolean(displayWork?.offerVersions?.length || displayWork?.offerSendCount || displayWork?.lastOfferEmail),
+    `${displayWork?.offerSendCount || 0} ${displayWork?.lastOfferEmail?.sentAt || ""}`,
+  )
   const ticketClient = useTicketClient(displayWork, userData?.uid || "")
   // Existing document/equipment consumers retain the first client read for this ticket.
   const clientData = ticketClient.initialClient
@@ -1853,6 +1861,7 @@ export default function LucrarePage({ params }: { params: Promise<{ id: string }
     const bMs = toDateSafe(b?.savedAt as any)?.getTime() || 0
     return bMs - aMs
   })
+  const offerSendsByVersion = sendsByVersion(offerVersionsHistory, offerSends.sends)
   const offerResponsesHistoryRaw = Array.isArray((lucrare as any)?.offerResponsesHistory)
     ? ((lucrare as any).offerResponsesHistory as Array<any>)
     : []
@@ -3263,7 +3272,7 @@ export default function LucrarePage({ params }: { params: Promise<{ id: string }
                       <div className="text-sm flex flex-wrap gap-2 items-center mb-1">
                         <Badge variant="outline">Raport</Badge>
                         <span>Status: {lucrare.lastReportEmail.status || '-'}</span>
-                        {lucrare.lastReportEmail.sentAt && <span>• {String(lucrare.lastReportEmail.sentAt)}</span>}
+                        {lucrare.lastReportEmail.sentAt && <span>• {formatOfferHistoryDate(lucrare.lastReportEmail.sentAt)}</span>}
                         {Array.isArray(lucrare.lastReportEmail.to) && lucrare.lastReportEmail.to.length > 0 && (
                           <span>• către {lucrare.lastReportEmail.to.join(', ')}</span>
                         )}
@@ -3273,7 +3282,7 @@ export default function LucrarePage({ params }: { params: Promise<{ id: string }
                       <div className="text-sm flex flex-wrap gap-2 items-center">
                         <Badge variant="outline">Ofertă</Badge>
                         <span>Status: {lucrare.lastOfferEmail.status || '-'}</span>
-                        {lucrare.lastOfferEmail.sentAt && <span>• {String(lucrare.lastOfferEmail.sentAt)}</span>}
+                        {lucrare.lastOfferEmail.sentAt && <span>• {formatOfferHistoryDate(lucrare.lastOfferEmail.sentAt)}</span>}
                         {Array.isArray(lucrare.lastOfferEmail.to) && lucrare.lastOfferEmail.to.length > 0 && (
                           <span>• către {lucrare.lastOfferEmail.to.join(', ')}</span>
                         )}
@@ -3283,7 +3292,7 @@ export default function LucrarePage({ params }: { params: Promise<{ id: string }
                       <div className="text-sm flex flex-wrap gap-2 items-center mt-1">
                         <Badge variant="outline">Deviz</Badge>
                         <span>Status: {(lucrare as any).lastDevizEmail.status || '-'}</span>
-                        {(lucrare as any).lastDevizEmail.sentAt && <span>• {String((lucrare as any).lastDevizEmail.sentAt)}</span>}
+                        {(lucrare as any).lastDevizEmail.sentAt && <span>• {formatOfferHistoryDate((lucrare as any).lastDevizEmail.sentAt)}</span>}
                         {Array.isArray((lucrare as any).lastDevizEmail.to) && (lucrare as any).lastDevizEmail.to.length > 0 && (
                           <span>• către {(lucrare as any).lastDevizEmail.to.join(', ')}</span>
                         )}
@@ -4079,6 +4088,7 @@ export default function LucrarePage({ params }: { params: Promise<{ id: string }
                       )}
                     </div>
 
+                    {isAdminOrDispatcher && <SendsUnavailable from={offerSends} />}
                     {offerVersionsHistory.length > 0 ? (
                       <div className="rounded border divide-y">
                         {offerVersionsHistory.map((version, index) => {
@@ -4093,7 +4103,7 @@ export default function LucrarePage({ params }: { params: Promise<{ id: string }
                                 <div className="flex flex-wrap items-center gap-2">
                                   <span className="font-medium">{formatOfferHistoryDate(version?.savedAt)}</span>
                                   <span className="text-xs text-muted-foreground">
-                                    {version?.savedBy || "Necunoscut"} • Total: {Number(version?.total || 0).toFixed(2)} lei
+                                    Salvată de {version?.savedBy || "Necunoscut"} • Total: {Number(version?.total || 0).toFixed(2)} lei
                                   </span>
                                 </div>
                                 <Button
@@ -4120,6 +4130,9 @@ export default function LucrarePage({ params }: { params: Promise<{ id: string }
                                   Detalii
                                 </Button>
                               </div>
+                              {isAdminOrDispatcher && (
+                                <VersionSends kind="offer" from={offerSends} sends={offerSendsByVersion.byVersion[index]} formatAt={formatOfferHistoryDate} />
+                              )}
                               {versionResponses.length > 0 ? (
                                 <div className="mt-1 space-y-1">
                                   {versionResponses.map((response, responseIndex) => (
@@ -4191,6 +4204,7 @@ export default function LucrarePage({ params }: { params: Promise<{ id: string }
                     ) : (
                       <p className="text-sm text-muted-foreground">Nu există versiuni salvate în istoric.</p>
                     )}
+                    {isAdminOrDispatcher && <OtherSends kind="offer" from={offerSends} sends={offerSendsByVersion.other} formatAt={formatOfferHistoryDate} />}
 
                     {unmappedOfferResponses.length > 0 && (
                       <div className="mt-2 rounded border border-amber-200 bg-amber-50 p-2">

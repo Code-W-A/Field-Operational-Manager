@@ -53,6 +53,8 @@ export async function POST(request: NextRequest) {
       offerIssuer = { userId: session.uid, email: String(actor.data()?.email || "").trim().toLowerCase() }
       offerVersionSavedAt = work.data()?.offerActionSnapshot?.savedAt || work.data()?.offerActionVersionSavedAt || null
     }
+    // Which saved version left with this e-mail, for the history in the editors.
+    const versionSavedAt = String(type || "").toUpperCase() === "DEVIZ" ? body?.versionSavedAt : offerVersionSavedAt
 
     const { messageId, emailEventId } = await sendInviteStyleEmail({
       to: to as string[],
@@ -66,6 +68,7 @@ export async function POST(request: NextRequest) {
       route: "/api/users/invite",
       flow: String(type || "invite").toLowerCase(),
       actorUserId: session.uid,
+      ...(typeof versionSavedAt === "string" && versionSavedAt ? { metaExtra: { versionSavedAt: versionSavedAt.slice(0, 40) } } : {}),
     })
     lastEmailEventId = emailEventId
 

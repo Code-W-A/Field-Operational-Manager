@@ -36,6 +36,7 @@ import type { DocumentClientSnapshot } from "@/lib/work-documents/document-clien
 import { DEFAULT_OFFER_VAT_PERCENT, getDefaultOfferVatPercent } from "@/lib/settings/offer-vat"
 import { DocumentEditorWindow, DocumentRecipient, DocumentTotals } from "./document-editor-window"
 import { useDocumentDraft } from "./use-document-draft"
+import { useDocumentSends } from "./document-sends"
 
 interface OfferEditorDialogProps {
   lucrareId: string
@@ -92,6 +93,8 @@ export function OfferEditorDialog({ lucrareId, open, onOpenChange, initialProduc
   const [saving, setSaving] = useState(false)
   const [versions, setVersions] = useState<OfferVersion[]>([])
   const [loading, setLoading] = useState(true)
+  // After the ticket: an e-mail is shown at one of its versions.
+  const sent = useDocumentSends("offer", lucrareId, open && !loading)
   const [vatPercent, setVatPercent] = useState<number>(DEFAULT_OFFER_VAT_PERCENT)
   const [isPickedUp, setIsPickedUp] = useState<boolean>(true)
   const [statusOferta, setStatusOferta] = useState<string | undefined>(undefined)
@@ -674,6 +677,7 @@ export function OfferEditorDialog({ lucrareId, open, onOpenChange, initialProduc
         categorie: "Email",
       })
     } finally {
+      sent.reload()
       setSaving(false)
     }
   }
@@ -713,6 +717,7 @@ export function OfferEditorDialog({ lucrareId, open, onOpenChange, initialProduc
         disabled: unread || (!canPreviewOfferPdf && !savedOffer),
       }}
       send={{ onClick: handleSendOffer, disabled: unread || waitsForPickup || !canSendOffer || hasSendErrors || needsSave }}
+      sent={sent}
       history={{
         versions,
         downloadingIndex: downloadingVersionIndex,

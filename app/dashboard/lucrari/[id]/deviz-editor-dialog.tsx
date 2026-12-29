@@ -24,6 +24,7 @@ import {
 } from "@/lib/work-documents/shared"
 import { DocumentEditorWindow, DocumentRecipient, DocumentTotals } from "./document-editor-window"
 import { useDocumentDraft } from "./use-document-draft"
+import { useDocumentSends } from "./document-sends"
 
 interface DevizEditorDialogProps {
   lucrareId: string
@@ -65,6 +66,8 @@ export function DevizEditorDialog({
   const [autoWork, setAutoWork] = useState<any>(null)
   const [versions, setVersions] = useState<DevizVersion[]>([])
   const [loading, setLoading] = useState(true)
+  // After the ticket: an e-mail is shown at one of its versions.
+  const sent = useDocumentSends("deviz", lucrareId, open && !loading)
   const [saving, setSaving] = useState(false)
   const [downloading, setDownloading] = useState(false)
   const [downloadingVersionIndex, setDownloadingVersionIndex] = useState<number | null>(null)
@@ -343,6 +346,7 @@ export function DevizEditorDialog({
             },
           ],
           type: "DEVIZ",
+          versionSavedAt: latestVersion.savedAt,
         }),
       })
 
@@ -389,6 +393,7 @@ export function DevizEditorDialog({
       const message = error instanceof Error ? error.message : "Nu s-a putut trimite devizul."
       toast({ title: "Eroare trimitere", description: message, variant: "destructive" })
     } finally {
+      sent.reload()
       setSaving(false)
     }
   }
@@ -418,6 +423,7 @@ export function DevizEditorDialog({
         disabled: unread || (!products.length && !currentWork?.devizDocument?.url),
       }}
       send={{ onClick: handleSendDeviz, disabled: unread || !savedVersion || needsSave || !isPickedUp }}
+      sent={sent}
       history={{ versions, downloadingIndex: downloadingVersionIndex, onDownload: handleDownloadVersion, onRestore: handleRestore }}
     >
       <ProductTableForm products={products} onProductsChange={(rows) => draft.edit({ products: rows })} disabled={locked} allowDecimalQuantity />
