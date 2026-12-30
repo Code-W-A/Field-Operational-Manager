@@ -35,12 +35,15 @@ export function useTicketTexts(ticket: Lucrare | null, setTicket: Dispatch<SetSt
     }
   }
 
+  /** A ticket that has just come from the server, with what is still being typed or saved on this page. */
+  const withTypedTexts = (read: Lucrare): Lucrare => ({ ...read, ...unsaved.current })
+
   /** The ticket as it is now, with what is still being typed or saved on this page. */
   async function readTicket(id: string): Promise<Lucrare | null> {
     const before = saves.current
     const read = await getLucrareById(id)
     // A text saved while reading may have been missed.
-    return before === saves.current ? read && { ...read, ...unsaved.current } : readTicket(id)
+    return before === saves.current ? read && withTypedTexts(read) : readTicket(id)
   }
 
   const textField = (field: Field) => ({
@@ -53,5 +56,5 @@ export function useTicketTexts(ticket: Lucrare | null, setTicket: Dispatch<SetSt
     onBlur: () => void save(field),
   })
 
-  return { textField, readTicket }
+  return { textField, readTicket, withTypedTexts }
 }

@@ -1,7 +1,7 @@
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { initializeApp, deleteApp } from "firebase-admin/app";
-import { getFirestore } from "firebase-admin/firestore";
+import { getFirestore, Timestamp } from "firebase-admin/firestore";
 import {
   notificationService,
   validateDevice,
@@ -182,6 +182,24 @@ test("out-of-order triggers retain history but send only the latest state", asyn
   assert.equal((await db.collection(C.events).get()).size, 2);
   assert.equal(calls.length, 1);
   assert.equal(calls[0].data.eventId, notificationId("change:newer", a));
+});
+test("a new phone or defect saved on the ticket is delivered; the bulk correction from the client's card is not", async () => {
+  await clear();
+  await service.register(a, device);
+  const read = async () => (await db.doc(`lucrari/${workId}`).get()).data()!;
+  await db.doc(`lucrari/${workId}`).set({ ...work, telefon: "0700", updatedAt: Timestamp.now() });
+  const before = await read();
+  await db.doc(`lucrari/${workId}`).update({ telefon: "0722" });
+  const corrected = await read();
+  await runtime.workChanged(workId, before, corrected, "card", new Date().toISOString());
+  await db.doc(`lucrari/${workId}`).update({ telefon: "0711", defectReclamat: "Fum", updatedAt: Timestamp.now() });
+  await runtime.workChanged(workId, corrected, await read(), "edit", new Date().toISOString());
+  const calls: any[] = [];
+  await runtime.dispatch(mockSend(calls), async () => true);
+  assert.equal((await db.collection(C.events).get()).size, 1);
+  assert.deepEqual(calls.map((call) => call.body), [
+    "Au fost actualizate: contactul, defectul reclamat. Verifică tichetul în FOM.",
+  ]);
 });
 test("unread withdrawal stays in the inbox without exposing a foreign ticket", async () => {
   await clear();

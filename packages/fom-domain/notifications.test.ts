@@ -8,6 +8,7 @@ import {
   notificationDestination,
   overdueReminder,
   scheduleKey,
+  notificationCopy,
 } from "./notifications";
 const users = [
   { uid: "a", role: "tehnician", displayName: "Alex" },
@@ -91,6 +92,45 @@ test("technical updates, technician notes, erased or formatting-only instruction
       users,
     ).length,
     0,
+  );
+});
+test("a new phone, contact, reported defect or equipment on the ticket reaches the technician", () => {
+  const ticket = {
+    ...work,
+    persoanaContact: "Ana",
+    telefon: "0700",
+    defectReclamat: "Nu pornește",
+    echipament: "Ușă",
+    echipamentCod: "A1",
+    updatedAt: { _seconds: 1, _nanoseconds: 0 },
+  };
+  const saved = { updatedAt: { _seconds: 2, _nanoseconds: 0 } };
+  const changes = (patch: object, before: object = ticket) =>
+    detectTicketNotifications(before, { ...before, ...patch }, users).flatMap(
+      (event) => event.changes,
+    );
+  assert.deepEqual(changes({ ...saved, telefon: "0711" }), ["contact"]);
+  assert.deepEqual(changes({ ...saved, persoanaContact: "Ion" }), ["contact"]);
+  assert.deepEqual(changes({ ...saved, defectReclamat: "Fum" }), ["defect"]);
+  assert.deepEqual(changes({ ...saved, echipamentCod: "B2" }), ["equipment"]);
+  assert.deepEqual(
+    changes({ ...saved, statusLucrare: "În lucru", telefon: "0711" }),
+    ["contact"],
+  );
+  const revision = { ...ticket, tipLucrare: "Revizie", equipmentIds: ["1", "2"] };
+  assert.deepEqual(changes({ ...saved, equipmentIds: ["2", "1"] }, revision), []);
+  assert.deepEqual(changes({ ...saved, equipmentIds: ["1", "2", "3"] }, revision), ["equipment"]);
+  // The client's card: every ticket of the client is corrected at once, `updatedAt` stays.
+  assert.deepEqual(changes({ telefon: "0711", persoanaContact: "Ion" }), []);
+  // Nothing new to act on: only spaces, emptied, or the ticket is already done.
+  assert.deepEqual(changes({ ...saved, telefon: " 0700 ", defectReclamat: "" }), []);
+  assert.deepEqual(
+    changes({ ...saved, statusLucrare: "Finalizat", telefon: "0711" }),
+    [],
+  );
+  assert.equal(
+    notificationCopy("changed", ["contact", "defect", "equipment"]).body,
+    "Au fost actualizate: contactul, defectul reclamat, echipamentele. Verifică tichetul în FOM.",
   );
 });
 test("30 minute boundary, zero hour, missing dates, completion and confirmed scan", () => {

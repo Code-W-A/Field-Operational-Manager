@@ -10,6 +10,7 @@ import tailwind from "tailwindcss";
 import loadConfig from "tailwindcss/loadConfig.js";
 
 const mocks = {
+  "@/hooks/use-ticket-version": `import{useSyncExternalStore}from'react';const listeners=new Set();let version='1';window.savedByAnother=()=>{version+='1';listeners.forEach(fn=>fn())};export const useTicketVersion=()=>useSyncExternalStore(fn=>{listeners.add(fn);return()=>listeners.delete(fn)},()=>version);`,
   "@/components/remote-signatures/request": "export const RemoteSignatureRequest = () => null;",
   "next/link": `import React from 'react';export default React.forwardRef(({href,children,...props},ref)=><a ref={ref} href={href} {...props}>{children}</a>);`,
   "next/navigation": `import{useSyncExternalStore}from'react';let query='';const listeners=new Set();const router={push(url){window.destination=url},replace(url){query=url.split('?')[1]||'';listeners.forEach(fn=>fn());}};export const useRouter=()=>router;export const usePathname=()=>'/dashboard/lucrari/installation';export const useSearchParams=()=>new URLSearchParams(useSyncExternalStore(fn=>{listeners.add(fn);return()=>listeners.delete(fn)},()=>query));`,
@@ -663,6 +664,34 @@ try {
   ).toHaveCount(0);
   checks++;
   await canceled.close();
+  // A sheet finished on a phone, or a colleague's edit, reaches the open page without its refresh button.
+  const open = await fixture("dispecer", false, false, 1280, { statusLucrare: "Atribuită" });
+  const status = open.getByRole("heading", { name: /Instalare #/ }).locator("..");
+  await expect(status).toContainText("Atribuită");
+  const comment = open.getByRole("textbox", { name: "Comentariu pentru următoarea fișă" });
+  await comment.fill("Început, neterminat");
+  await open.evaluate(() => {
+    window.work = { ...window.work, statusLucrare: "În lucru" };
+    window.savedByAnother();
+  });
+  await expect(status).toContainText("În lucru");
+  await expect(comment).toHaveValue("Început, neterminat");
+  // An older answer that comes late does not bring the old state back.
+  await open.evaluate(() => {
+    window.readDelay = 600;
+    window.savedByAnother();
+  });
+  await open.waitForTimeout(150);
+  await open.evaluate(() => {
+    window.readDelay = 0;
+    window.savedByAnother();
+    window.work = { ...window.work, statusLucrare: "Finalizat" };
+  });
+  await expect(status).toContainText("Finalizat");
+  await open.waitForTimeout(700);
+  await expect(status).toContainText("Finalizat");
+  await open.close();
+  checks++;
   console.log(
     `PASS: ${checks} installation management browser scenarios, isolated Firebase/storage/editor dependencies.`,
   );

@@ -20,7 +20,13 @@ export type NotificationKind =
   | "reminder"
   | "daily_today"
   | "daily_overdue";
-export type NotificationChange = "schedule" | "location" | "instructions";
+export type NotificationChange =
+  | "schedule"
+  | "location"
+  | "instructions"
+  | "contact"
+  | "defect"
+  | "equipment";
 export interface TicketNotification {
   id: string;
   uid: string;
@@ -64,6 +70,18 @@ export function locationKey(work: NotificationWork) {
     ].map(normalizedText),
   );
 }
+const contactKey = (work: NotificationWork) =>
+  [work.persoanaContact, work.telefon]
+    .map(normalizedText)
+    .filter(Boolean)
+    .join(" ");
+const defectKey = (work: NotificationWork) =>
+  normalizedText(work.defectReclamat);
+/** Revizie and Instalare list their equipment; the other tickets have a single one. */
+const equipmentKey = (work: NotificationWork) =>
+  Array.isArray(work.equipmentIds) && work.equipmentIds.length
+    ? [...new Set(work.equipmentIds.map(String))].sort().join(" ")
+    : normalizedText(work.echipamentCod) || normalizedText(work.echipament);
 export function activeNotificationWork(work: NotificationWork) {
   return (
     !work.anulat &&
@@ -126,6 +144,18 @@ export function detectTicketNotifications(
       normalizedText(before.descriere) !== normalizedText(after.descriere)
     )
       changes.push("instructions");
+    // Only an edit of the ticket itself moves `updatedAt`. A correction in the client's card goes to
+    // all of the client's tickets at once and leaves it as it was: that would ring for each of them.
+    if (
+      JSON.stringify(before.updatedAt) !== JSON.stringify(after.updatedAt) &&
+      reminderEligible(after)
+    )
+      for (const [change, key] of [
+        ["contact", contactKey],
+        ["defect", defectKey],
+        ["equipment", equipmentKey],
+      ] as const)
+        if (key(after) && key(before) !== key(after)) changes.push(change);
   }
   return [...new Set([...previous, ...next])].flatMap((uid) => {
     if (!next.includes(uid))
@@ -175,6 +205,9 @@ export function notificationCopy(
                 schedule: "Programul",
                 location: "Locația",
                 instructions: "Instrucțiunile",
+                contact: "Contactul",
+                defect: "Defectul reclamat",
+                equipment: "Echipamentele",
               })[c],
           )
           .join(", ")

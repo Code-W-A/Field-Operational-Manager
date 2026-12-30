@@ -31,6 +31,7 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useAuth } from "@/contexts/AuthContext";
+import { useTicketVersion } from "@/hooks/use-ticket-version";
 import {
   installationApi,
   installationRequest,
@@ -108,10 +109,20 @@ export function InstallationWorkspace({
   const [filter, setFilter] = useState<string>();
   const scanRequest = useRef<string | null>(null);
   const scanningRequest = useRef(false);
+  // The phones and the colleagues save on the server: `liveVersion` changes, and the page reads itself again.
+  const liveVersion = useTicketVersion(workId);
+  const latestVersion = useRef(liveVersion);
+  latestVersion.current = liveVersion;
+  const shownVersion = useRef<string | undefined>(undefined);
+  const loads = useRef(0);
   const load = useCallback(async () => {
+    const request = ++loads.current;
+    const version = latestVersion.current;
     const result: InstallationWorkspaceResponse = await installationRequest(
       installationApi(workId),
     );
+    // A newer read is on its way: it brings this too.
+    if (request !== loads.current) return;
     setHistory(result.sheets);
     const activeId =
       sheetId ||
@@ -123,6 +134,7 @@ export function InstallationWorkspace({
       const selection: InstallationListResponse = await installationRequest(
         `${installationApi(workId)}?sheetId=${encodeURIComponent(activeId)}`,
       );
+      if (request !== loads.current) return;
       const found = selection.sheets[0];
       const needsQr =
         !sheetId &&
@@ -137,6 +149,7 @@ export function InstallationWorkspace({
         throw new Error("Fișa solicitată nu este disponibilă.");
     } else setSelected(null);
     setData(result);
+    if (version) shownVersion.current = version;
   }, [workId, sheetId, equipmentId, userData?.uid]);
   useEffect(() => {
     setData(null);
@@ -147,6 +160,20 @@ export function InstallationWorkspace({
     autoScanOpened.current = "";
     void load().catch((e) => setError(e.message));
   }, [load, managementVersion]);
+  // Nothing is cleared, and nothing is read while something is being done or filled in on the page.
+  const occupied = !data || busy || terminating || managementBusy || Boolean(confirmation) || Boolean(scanEquipmentId) || Boolean(selected && selected.state !== "closed");
+  const [liveAttempt, setLiveAttempt] = useState(0);
+  useEffect(() => {
+    if (!liveVersion) return;
+    // The first one seen is not newer than what the page is reading for the first time.
+    shownVersion.current ??= liveVersion;
+    if (occupied || shownVersion.current === liveVersion) return;
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    load().then(() => setLiveAttempt(0), () => {
+      if (liveAttempt < 5) retry = setTimeout(() => setLiveAttempt(liveAttempt + 1), 10_000);
+    });
+    return () => clearTimeout(retry);
+  }, [liveVersion, occupied, load, liveAttempt]);
   async function run(action: () => Promise<void>) {
     setBusy(true);
     setError("");

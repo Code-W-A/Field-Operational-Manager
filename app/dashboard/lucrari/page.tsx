@@ -41,6 +41,8 @@ import { DataTable } from "@/components/data-table/data-table"
 import { useTablePersistence } from "@/hooks/use-table-persistence"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { WORK_TYPES, WORK_STATUS } from "@/lib/utils/constants"
+import { statusAfterEdit } from "@/lib/utils/ticket-edit-status"
+import { RevisionProgressText } from "@/components/revision-progress-text"
 import { isLucrareAnulata } from "@/lib/utils/work-canceled"
 import { groupWorksByScheduledDay } from "@/lib/lucrari/group-works-by-day"
 import { validateWorkEquipmentForCreation } from "@/lib/utils/work-equipment-validation"
@@ -1340,10 +1342,9 @@ export default function Lucrari() {
       const newTehnicieni = isAlready
         ? prev.tehnicieni.filter(t => t !== value)
         : [...prev.tehnicieni, value]
-      const newStatus = newTehnicieni.length > 0 ? "Atribuită" : "Listată"
-      return { ...prev, tehnicieni: newTehnicieni, statusLucrare: newStatus }
+      return { ...prev, tehnicieni: newTehnicieni, statusLucrare: statusAfterEdit(isEditDialogOpen && selectedLucrare || {}, newTehnicieni) }
     })
-  }, [])
+  }, [isEditDialogOpen, selectedLucrare])
 
   const handleCustomChange = useCallback((field: string, value: any) => {
     setFormData(prev => ({ ...prev, [field]: value }))
@@ -1915,21 +1916,14 @@ export default function Lucrari() {
         return
       }
 
-      // Recalculăm statusul automat, protejând statusurile terminale
-      let statusLucrare = formData.statusLucrare
-      const hasTechnicians = Array.isArray(formData.tehnicieni) && formData.tehnicieni.length > 0
-      if (
-        statusLucrare !== "Finalizat" &&
-        statusLucrare !== "Arhivată" &&
-        statusLucrare !== WORK_STATUS.NO_SIGNATURE &&
-        statusLucrare !== WORK_STATUS.CANCELED
-      ) {
-        statusLucrare = hasTechnicians ? "Atribuită" : "Listată"
-      }
+      // The ticket as it is now: a technician may have started it while the form was open.
+      const current = (await getLucrareById(selectedLucrare.id, { serverOnly: true })) || selectedLucrare
+      const statusLucrare = statusAfterEdit(current, formData.tehnicieni)
 
       const updatedLucrare = {
         ...formData,
-        statusLucrare: statusLucrare, // Folosim statusul calculat
+        // Written only when this edit changes it: a phone may be changing it at the same moment.
+        statusLucrare: statusLucrare === current.statusLucrare ? undefined : statusLucrare,
         dataEmiterii: selectedLucrare.dataEmiterii,
         dataInterventie: format(dataInterventie, "dd.MM.yyyy HH:mm"),
       }
@@ -1949,12 +1943,12 @@ export default function Lucrari() {
       await updateLucrare(selectedLucrare.id, cleaned)
 
       // Obținem lucrarea completă cu ID pentru a o trimite la notificări
-      const lucrareCompleta = { id: selectedLucrare.id, ...cleaned }
+      const lucrareCompleta = { id: selectedLucrare.id, statusLucrare, ...cleaned }
 
       // Trimitem notificări prin email doar dacă s-a schimbat data intervenției sau tehnicienii
       if (
-        selectedLucrare.dataInterventie !== cleaned.dataInterventie ||
-        JSON.stringify(selectedLucrare.tehnicieni) !== JSON.stringify(cleaned.tehnicieni)
+        current.dataInterventie !== cleaned.dataInterventie ||
+        JSON.stringify(current.tehnicieni) !== JSON.stringify(cleaned.tehnicieni)
       ) {
         try {
           // Trimitem notificările
@@ -2628,9 +2622,12 @@ export default function Lucrari() {
       enableHiding: true,
       enableFiltering: true,
       cell: ({ row }) => (
-        <Badge className={getWorkStatusClass(row.original.statusLucrare)}>
-          {isFinalizatByReport(row.original) ? "Raport generat" : row.original.statusLucrare}
-        </Badge>
+        <div className="flex flex-col items-start gap-1">
+          <Badge className={getWorkStatusClass(row.original.statusLucrare)}>
+            {isFinalizatByReport(row.original) ? "Raport generat" : row.original.statusLucrare}
+          </Badge>
+          <RevisionProgressText work={row.original} />
+        </div>
       ),
     },
     {
@@ -3439,6 +3436,7 @@ export default function Lucrari() {
                             <Badge className={cn("shadow-sm font-semibold text-xs", getWorkStatusClass(lucrare.statusLucrare))}>
                               {workStatusLabel}
                             </Badge>
+                            <RevisionProgressText work={lucrare} />
                             {lucrare.statusLucrare === WORK_STATUS.NO_SIGNATURE && (
                               <Badge
                                 variant="outline"
@@ -3534,6 +3532,7 @@ export default function Lucrari() {
                             <Badge className={cn("shadow-sm font-semibold text-xs", getWorkStatusClass(lucrare.statusLucrare))}>
                               {workStatusLabel}
                             </Badge>
+                            <RevisionProgressText work={lucrare} />
                             {lucrare.statusLucrare === WORK_STATUS.NO_SIGNATURE && (
                               <Badge
                                 variant="outline"

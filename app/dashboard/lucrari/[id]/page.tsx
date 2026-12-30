@@ -87,6 +87,7 @@ import { ReportResendDialog } from "@/components/report-resend-dialog"
 import { ImageDefectViewer } from "@/components/image-defect-viewer"
 import { useAuth } from "@/contexts/AuthContext"
 import type { Lucrare } from "@/lib/firebase/firestore"
+import { statusAfterEdit } from "@/lib/utils/ticket-edit-status"
 import { useStableCallback } from "@/lib/utils/hooks"
 import { ContractDisplay } from "@/components/contract-display"
 import { QRCodeScanner } from "@/components/qr-code-scanner"
@@ -356,7 +357,7 @@ export default function LucrarePage({ params }: { params: Promise<{ id: string }
   const { modification, loading: modificationLoading } = useModificationDetails(modificationId)
   
   const [lucrare, setLucrare] = useState<Lucrare | null>(null)
-  const { textField, readTicket } = useTicketTexts(lucrare, setLucrare)
+  const { textField, readTicket, withTypedTexts } = useTicketTexts(lucrare, setLucrare)
   const [loading, setLoading] = useState(true)
   const isAssignedTehnician =
     role === "tehnician" && !!userData?.displayName && !!lucrare?.tehnicieni?.includes(userData.displayName)
@@ -398,6 +399,13 @@ export default function LucrarePage({ params }: { params: Promise<{ id: string }
     setContactSyncIssues([])
     const stopTicket = onSnapshot(doc(db, "lucrari", paramsId), snapshot => {
       if (!active || !snapshot.exists()) return
+      // The dispatcher sees by itself whatever the phones and the colleagues save: sheets, texts, times, status.
+      if (isAdminOrDispatcher) {
+        const live = { id: snapshot.id, ...snapshot.data({ serverTimestamps: "estimate" }) } as Lucrare
+        setLucrare(previous => previous?.id === paramsId ? withTypedTexts(live) : previous)
+        return
+      }
+      // A technician's page keeps the version their own work started from, for the check at saving.
       const data = snapshot.data()
       const fields = ["client", "locatie", "locationName", "clientId", "locationId", "contactId", "persoanaContact", "telefon", "persoanaContactEmail", "clientInfo", "persoaneContact", "contactSync", "statusLucrare", "archivedAt", "archived", "anulat", "anulatAt"]
       if (isInstallationV1(data)) fields.push(...installationManagementKeys, "installation", "offerSendCount", "lastOfferEmail", "offerResponse", "offerResponsesHistory")
@@ -415,7 +423,8 @@ export default function LucrarePage({ params }: { params: Promise<{ id: string }
       if (active) setContactSyncIssues(snapshot.data()?.conflicts || [])
     }, () => { if (active) setContactSyncIssues(["Starea sincronizării nu a putut fi citită."]) })
     return () => { active = false; stopTicket(); stopIssues() }
-  }, [paramsId])
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- withTypedTexts reads a ref
+  }, [paramsId, isAdminOrDispatcher])
   // Resolved from live client data (preferred); snapshot fields are fallback only
   const [resolvedLocation, setResolvedLocation] = useState<any>(null)
   const [resolvedContact, setResolvedContact] = useState<any>(null)
@@ -429,6 +438,8 @@ export default function LucrarePage({ params }: { params: Promise<{ id: string }
   const debugLoggedOnceRef = useState({ did: false })[0]
   const [isRevizieDebugDialogOpen, setIsRevizieDebugDialogOpen] = useState(false)
   const [isEditDialogOpen, setIsEditDialogOpen] = useState(false)
+  // The ticket as it was when the form was opened: the page's own updates must not reset what is being typed in it.
+  const [editedTicket, setEditedTicket] = useState<Lucrare | null>(null)
   const [installationRefresh, setInstallationRefresh] = useState(0)
   const [editClientIssues, setEditClientIssues] = useState<string[]>([])
   const [editError, setEditError] = useState("")
@@ -972,13 +983,9 @@ export default function LucrarePage({ params }: { params: Promise<{ id: string }
     setEditFormData((prev) => {
       const isAlready = prev.tehnicieni.includes(value)
       const nextTehnicieni = isAlready ? prev.tehnicieni.filter((t) => t !== value) : [...prev.tehnicieni, value]
-      const nextStatus =
-        prev.statusLucrare === "Finalizat" || prev.statusLucrare === "Arhivată" || prev.statusLucrare === WORK_STATUS.CANCELED
-          ? prev.statusLucrare
-          : (nextTehnicieni.length > 0 ? "Atribuită" : "Listată")
-      return { ...prev, tehnicieni: nextTehnicieni, statusLucrare: nextStatus }
+      return { ...prev, tehnicieni: nextTehnicieni, statusLucrare: statusAfterEdit(editedTicket || prev, nextTehnicieni) }
     })
-  }, [])
+  }, [editedTicket])
 
   const handleEditCustomChange = useCallback((field: string, value: any) => {
     setEditFormData((prev) => ({ ...prev, [field]: value }))
@@ -1024,20 +1031,14 @@ export default function LucrarePage({ params }: { params: Promise<{ id: string }
       setIsEditSubmitting(true)
       setEditError("")
 
-      let statusLucrare = editFormData.statusLucrare
-      const hasTechnicians = Array.isArray(editFormData.tehnicieni) && editFormData.tehnicieni.length > 0
-      if (
-        statusLucrare !== "Finalizat" &&
-        statusLucrare !== "Arhivată" &&
-        statusLucrare !== WORK_STATUS.NO_SIGNATURE &&
-        statusLucrare !== WORK_STATUS.CANCELED
-      ) {
-        statusLucrare = hasTechnicians ? "Atribuită" : "Listată"
-      }
+      const current = (await getLucrareById(lucrare.id, { serverOnly: true })) || lucrare
+      const statusLucrare = statusAfterEdit(current, editFormData.tehnicieni)
+      const statusChanged = statusLucrare !== current.statusLucrare
 
       const updatedPayload: any = {
         ...editFormData,
-        statusLucrare,
+        // Written only when this edit changes it: a phone may be changing it at the same moment.
+        statusLucrare: statusChanged ? statusLucrare : undefined,
         dataEmiterii: lucrare.dataEmiterii,
         dataInterventie: format(editDataInterventie as Date, "dd.MM.yyyy HH:mm"),
       }
@@ -1063,10 +1064,10 @@ export default function LucrarePage({ params }: { params: Promise<{ id: string }
       setLucrare(refreshed || ({ ...lucrare, ...updatedPayload } as Lucrare))
       setInstallationRefresh(value => value + 1)
       if (
-        updatedPayload.dataInterventie !== lucrare.dataInterventie ||
-        JSON.stringify(updatedPayload.tehnicieni) !== JSON.stringify(lucrare.tehnicieni) ||
+        updatedPayload.dataInterventie !== current.dataInterventie ||
+        JSON.stringify(updatedPayload.tehnicieni) !== JSON.stringify(current.tehnicieni) ||
         updatedPayload.locatie !== editOriginalLocation.current ||
-        updatedPayload.statusLucrare !== lucrare.statusLucrare
+        statusChanged
       ) {
         try {
           const result = await sendWorkOrderNotifications({ ...lucrare, ...updatedPayload, ...refreshed, id: lucrare.id })
@@ -1110,6 +1111,7 @@ export default function LucrarePage({ params }: { params: Promise<{ id: string }
   const handleEdit = useCallback(() => {
     if (!lucrare || !isAdminOrDispatcher || lucrare.lockedAfterReintervention || lucrare.statusLucrare === "Finalizat" || (isInstallationV1(lucrare) && lucrare.installation?.closedReason)) return
     const projection = ticketEditDraft(lucrare, ticketClient.client)
+    setEditedTicket(lucrare)
     editOriginalLocation.current = projection.fields.locatie || lucrare.locatie || ""
     setEditClientIssues(projection.issues)
     setEditError("")
@@ -2023,7 +2025,7 @@ export default function LucrarePage({ params }: { params: Promise<{ id: string }
     mode="edit" open={isEditDialogOpen} setOpen={setIsEditDialogOpen}
     onClose={closeEditDialog} onSave={handleUpdateFromDetail} isSubmitting={isEditSubmitting}
     error={editError} beforeForm={editClientIssues.length > 0 && <p role="status" className="text-sm text-amber-700">{editClientIssues.join(" ")}</p>}
-    initialData={lucrare as any} currentWorkOrderId={lucrare.id}
+    initialData={(editedTicket || lucrare) as any} currentWorkOrderId={lucrare.id}
     dataEmiterii={editDataEmiterii} setDataEmiterii={setEditDataEmiterii}
     dataInterventie={editDataInterventie} setDataInterventie={setEditDataInterventie}
     formData={editFormData as any} handleInputChange={handleEditInputChange} handleSelectChange={handleEditSelectChange}
