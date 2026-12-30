@@ -5,6 +5,7 @@ import { POST as sendReport } from "@/app/api/send-email/route";
 import { POST as notifyRequest } from "@/app/api/notifications/hr-request/route";
 import { servicePdf, revisionPdf } from "./documents";
 import { loadCurrentTicketRecipients } from "@/lib/work-documents/current-ticket-recipients.server";
+import { emailedFileName } from "@/lib/work-documents/emailed-file-name";
 import {
   resolveMailTransportPolicy,
   areSinkRecipientsAllowed,
@@ -71,6 +72,8 @@ export async function dispatchEffect(
       )
         throw new Error("Destinatarii nu sunt permiși de transportul izolat.");
       if (claim.action === "report.finalize" && policy.mode !== "sink") {
+        const number =
+          current.work.nrLucrare || current.work.numarRaport || claim.workId;
         const form = new FormData();
         form.set("recipientMode", "current-ticket");
         form.set("lucrareId", claim.workId);
@@ -82,7 +85,7 @@ export async function dispatchEffect(
           "pdfFile",
           new File(
             [new Uint8Array(await servicePdf(adminDb, current.work))],
-            "Raport_FOM.pdf",
+            emailedFileName("Raport_Interventie", number),
             { type: "application/pdf" },
           ),
         );
@@ -91,7 +94,7 @@ export async function dispatchEffect(
             "opsPdfFile",
             new File(
               [new Uint8Array(await revisionPdf(adminDb, current.work))],
-              "Fisa_revizie.pdf",
+              emailedFileName("Fise_Operatiuni", number),
               { type: "application/pdf" },
             ),
           );

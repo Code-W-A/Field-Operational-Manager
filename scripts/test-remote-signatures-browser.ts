@@ -195,6 +195,15 @@ async function main() {
     ).toBeVisible();
     const work = (await db.doc(`lucrari/${workId}`).get()).data()!;
     assert.equal(work.raportSnapshot.semnaturaBeneficiar, preview);
+    const signedMail = (
+      await db.collection(`remoteSignatures/${r!.id}/testMail`).get()
+    ).docs
+      .map((d) => d.data())
+      .find((d) => d.subject.startsWith("Document semnat"))!;
+    assert.deepEqual(
+      signedMail.attachments.map((a: { filename: string }) => a.filename),
+      ["Raport_Interventie_TEST-EMAIL.pdf"],
+    );
     const { signingPdf } = await import("../lib/remote-signatures/server");
     const final = (await db.doc(`remoteSignatures/${r!.id}`).get()).data()!;
     const pdf = await signingPdf(final);

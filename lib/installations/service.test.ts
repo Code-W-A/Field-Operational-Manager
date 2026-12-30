@@ -1523,7 +1523,7 @@ test("web and mobile PV delivery share one real PDF and one isolated email event
     assert.equal(email.provider, "sink");
     assert.equal(email.subject, "Proces-verbal de instalare — #000100");
     assert.deepEqual(email.to, ["test@example.invalid"]);
-    assert.match(email.meta.pdfName, /^Proces_verbal_instalare_.*\.pdf$/);
+    assert.equal(email.meta.pdfName, "Proces_verbal_instalare_000100.pdf");
     assert(email.meta.pdfBytes > 1000);
     await sendInstallationCompletion(new NextRequest("http://localhost/api/mobile/commands"), work.id, effectId);
     assert.equal((await db.collection("emailEvents").where("lucrareId", "==", work.id).get()).size, 1);
