@@ -77,7 +77,8 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({ error: "Lista adreselor suplimentare este invalidă" }, { status: 400 })
       }
       to = Array.from(new Set([...current.emails, ...manual.map(value => String(value).trim().toLowerCase())])).join(", ")
-      subject = `Raport Interventie - ${current.clientName || "Client"} - ${String(current.work.dataInterventie || "Data").split(" ")[0]}`
+      const number = String(current.work.nrLucrare || current.work.numarRaport || "").replace(/^#\s*/, "")
+      subject = `Raport Interventie ${number ? `#${number} ` : ""}- ${current.clientName || "Client"} - ${String(current.work.dataInterventie || "Data").split(" ")[0]}`
       message = `Stimata/Stimate ${current.contactName || "Client"},\n\nVa transmitem atasat raportul de interventie pentru tichetul asociat interventiei efectuate in data de ${String(current.work.dataInterventie || "N/A").split(" ")[0]}.\n\nCu stima,\nFOM by NRG`
       if (installationCompletion) {
         const root = current.work.installation?.rootWorkId

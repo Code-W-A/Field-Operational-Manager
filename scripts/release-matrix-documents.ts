@@ -18,17 +18,17 @@ async function main() {
   if(row.key==='installation') {
    const sheets=await db.doc('lucrari/'+row.id).collection('installationSheets').get();
    for(const sheet of sheets.docs) if(sheet.data().documentSnapshot) {
-    const pdf=await workDocument(db,{uid:row.uid,role:'tehnician'},row.id,sheet.id);
+    const {bytes:pdf}=await workDocument(db,{uid:row.uid,role:'tehnician'},row.id,sheet.id);
     await writeFile(`${dir}/pdf/${row.key}-${row.mode}-sheet.pdf`,pdf,{mode:0o600});
    }
    if(w.statusLucrare==='Finalizat') {
-    const pdf=await workDocument(db,{uid:row.uid,role:'tehnician'},row.id);
+    const {bytes:pdf}=await workDocument(db,{uid:row.uid,role:'tehnician'},row.id);
     await writeFile(`${dir}/pdf/${row.key}-${row.mode}-completion.pdf`,pdf,{mode:0o600});
    }
    continue;
   }
   if(!w.raportGenerat)continue;
-  if(row.key==='revision') await writeFile(`${dir}/pdf/${row.key}-${row.mode}-operations.pdf`,await workDocument(db,{uid:row.uid,role:"tehnician"},row.id,undefined,"all"),{mode:0o600});
+  if(row.key==='revision') await writeFile(`${dir}/pdf/${row.key}-${row.mode}-operations.pdf`,(await workDocument(db,{uid:row.uid,role:"tehnician"},row.id,undefined,"all")).bytes,{mode:0o600});
   const pdf=await servicePdf(db,w);await writeFile(`${dir}/pdf/${row.key}-${row.mode}.pdf`,pdf,{mode:0o600});
   console.log(JSON.stringify({ticket:row.number,bytes:pdf.length,source:'official frozen snapshot, local renderer',email:w.lastReportEmail?.status}));
  }

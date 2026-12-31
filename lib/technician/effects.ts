@@ -5,7 +5,7 @@ import { POST as sendReport } from "@/app/api/send-email/route";
 import { POST as notifyRequest } from "@/app/api/notifications/hr-request/route";
 import { servicePdf, revisionPdf } from "./documents";
 import { loadCurrentTicketRecipients } from "@/lib/work-documents/current-ticket-recipients.server";
-import { emailedFileName } from "@/lib/work-documents/emailed-file-name";
+import { documentFileName } from "@/lib/work-documents/document-file-name";
 import {
   resolveMailTransportPolicy,
   areSinkRecipientsAllowed,
@@ -85,7 +85,7 @@ export async function dispatchEffect(
           "pdfFile",
           new File(
             [new Uint8Array(await servicePdf(adminDb, current.work))],
-            emailedFileName("Raport_Interventie", number),
+            documentFileName("Raport_Interventie", number),
             { type: "application/pdf" },
           ),
         );
@@ -94,7 +94,7 @@ export async function dispatchEffect(
             "opsPdfFile",
             new File(
               [new Uint8Array(await revisionPdf(adminDb, current.work))],
-              emailedFileName("Fise_Operatiuni", number),
+              documentFileName("Fise_Operatiuni", number),
               { type: "application/pdf" },
             ),
           );

@@ -10,6 +10,7 @@ import {
 import { renderServiceReport } from "@/lib/pdf/service-report";
 import { renderInstallationPdf } from "@/lib/pdf/installation-render";
 import { installationService } from "@/lib/installations/service";
+import { documentFileName } from "@/lib/work-documents/document-file-name";
 import { technicianService, TechnicianError } from "./service";
 import { assigned, type Actor } from "@/packages/fom-domain";
 import { withDocumentClientSnapshot } from "@/lib/work-documents/document-client-snapshot";
@@ -52,6 +53,7 @@ export async function servicePdf(db: Firestore, work: any) {
   });
   return Buffer.from(doc.output("arraybuffer"));
 }
+/** A ticket's document, as downloaded on the phone, with the name it is found by. */
 export async function workDocument(
   db: Firestore,
   a: Actor,
@@ -59,7 +61,7 @@ export async function workDocument(
   sheetId?: string,
   revision?: string,
   historyCode?: string,
-) {
+): Promise<{ bytes: Buffer; filename: string }> {
   if (!/^[\w-]{1,160}$/.test(workId))
     throw new TechnicianError("Identificator invalid.");
   const snap = await db.collection("lucrari").doc(workId).get(),
@@ -72,6 +74,7 @@ export async function workDocument(
     )
   )
     throw new TechnicianError("Document inaccesibil.", 403);
+  const number = w.nrLucrare || w.numarRaport || workId;
   if (w.installation?.schemaVersion === 1) {
     const list = await installationService(db).list(
       a,
@@ -79,8 +82,9 @@ export async function workDocument(
       undefined,
       sheetId,
     );
+    const sheet = list.sheets.find((s: any) => s.id === sheetId);
     const snapshot = sheetId
-      ? list.sheets.find((s: any) => s.id === sheetId)?.documentSnapshot
+      ? sheet?.documentSnapshot
       : list.completion?.documentSnapshot;
     if (!snapshot)
       throw new TechnicianError("Documentul nu este încă semnat.", 409);
@@ -94,13 +98,24 @@ export async function workDocument(
         logoDataUrl: `data:image/png;base64,${(await readFile(path.join(process.cwd(), "public/nrglogo.png"))).toString("base64")}`,
       },
     );
-    return Buffer.from(doc.output("arraybuffer"));
+    return {
+      bytes: Buffer.from(doc.output("arraybuffer")),
+      filename: sheetId
+        ? documentFileName("Fisa_montaj", number, sheet?.workDate)
+        : documentFileName("Proces_verbal_instalare", number),
+    };
   }
   if (revision && w.tipLucrare === "Revizie")
-    return revisionPdf(db, w, revision === "all" ? undefined : revision, a.role === "tehnician");
+    return {
+      bytes: await revisionPdf(db, w, revision === "all" ? undefined : revision, a.role === "tehnician"),
+      filename: documentFileName(revision === "all" ? "Fise_Operatiuni" : "Fisa_revizie", number),
+    };
   if (!w.raportGenerat)
     throw new TechnicianError("Raportul nu este încă generat.", 409);
-  return servicePdf(db, w);
+  return {
+    bytes: await servicePdf(db, w),
+    filename: documentFileName("Raport_Interventie", number),
+  };
 }
 
 export async function revisionPdf(

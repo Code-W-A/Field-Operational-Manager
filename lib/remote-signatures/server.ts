@@ -11,7 +11,7 @@ import {
   resolveMailTransportPolicy,
 } from "@/lib/email/mail-transport-policy.server";
 import { loadCurrentTicketRecipients } from "@/lib/work-documents/current-ticket-recipients.server";
-import { emailedFileName } from "@/lib/work-documents/emailed-file-name";
+import { documentFileName } from "@/lib/work-documents/document-file-name";
 import { check, SigningError, signingSecret, type Data } from "./core";
 import { remoteSigning, type MailStage } from "./service";
 
@@ -105,7 +105,7 @@ async function send(r: Data, stage: MailStage, link: string) {
     stage === "final"
       ? [
           {
-            filename: emailedFileName(
+            filename: documentFileName(
               r.target.kind === "report" ? "Raport_Interventie" : "Document",
               number,
             ),
@@ -114,7 +114,7 @@ async function send(r: Data, stage: MailStage, link: string) {
           ...(r.target.kind === "report" && r.document.tipLucrare === "Revizie"
             ? [
                 {
-                  filename: emailedFileName("Fise_Operatiuni", number),
+                  filename: documentFileName("Fise_Operatiuni", number),
                   content: await signingPdf(r, true),
                 },
               ]

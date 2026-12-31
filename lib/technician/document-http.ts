@@ -99,7 +99,7 @@ async function GET(request: NextRequest) {
         },
       });
     }
-    const bytes = await workDocument(
+    const { bytes, filename } = await workDocument(
       adminDb,
       a,
       q.get("workId") || "",
@@ -111,7 +111,7 @@ async function GET(request: NextRequest) {
       headers: {
         ...headers(request),
         "Content-Type": "application/pdf",
-        "Content-Disposition": "attachment; filename=Raport_FOM.pdf",
+        "Content-Disposition": `attachment; filename="${filename}"`,
       },
     });
   } catch (e) {

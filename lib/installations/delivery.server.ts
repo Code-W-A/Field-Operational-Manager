@@ -5,7 +5,7 @@ import { adminDb } from "@/lib/firebase/admin";
 import { POST as sendReport } from "@/app/api/send-email/route";
 import { renderInstallationPdf } from "@/lib/pdf/installation-render";
 import { loadCurrentTicketRecipients } from "@/lib/work-documents/current-ticket-recipients.server";
-import { emailedFileName } from "@/lib/work-documents/emailed-file-name";
+import { documentFileName } from "@/lib/work-documents/document-file-name";
 import { resolveMailTransportPolicy } from "@/lib/email/mail-transport-policy.server";
 import { logEmailEventServer } from "@/lib/email/email-events.server";
 import { dispatchInstallationDelivery } from "./delivery";
@@ -53,7 +53,7 @@ export async function sendInstallationCompletion(
         subject: installationCompletionEmail(
           completion.documentSnapshot.workNumber,
         ).subject,
-        filename: emailedFileName(
+        filename: documentFileName(
           "Proces_verbal_instalare",
           completion.documentSnapshot.workNumber || claim.workId,
         ),

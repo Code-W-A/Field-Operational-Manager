@@ -1502,6 +1502,11 @@ test("web and mobile PV delivery share one real PDF and one isolated email event
     await close(work.id, started.sheet, "completed");
   }
   const completed = await service.complete(tech, work.id, { signatures: signed });
+  const { workDocument } = await import("../technician/documents");
+  const { id: sheetId, workDate } = (await service.list(tech, work.id)).sheets[0];
+  const onPhone = { ...tech, displayName: "Tehnician unu" };
+  assert.equal((await workDocument(db, onPhone, work.id)).filename, "Proces_verbal_instalare_000100.pdf");
+  assert.equal((await workDocument(db, onPhone, work.id, sheetId)).filename, `Fisa_montaj_000100_${workDate}.pdf`);
   const { NextRequest } = await import("next/server");
   const keys = ["MAIL_TRANSPORT_MODE", "MAIL_SINK_ALLOWED_DOMAINS", "APP_DEPLOYMENT_ENV"] as const;
   const previous = Object.fromEntries(keys.map(key => [key, process.env[key]]));

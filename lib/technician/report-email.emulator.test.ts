@@ -5,7 +5,7 @@ import { randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
 
 /** The e-mail a report sends when it is finalized on the phone, read back from a mail server on this computer only. */
-test("a report finalized on the phone is attached under its number", async () => {
+test("a report finalized on the phone is sent, attached and downloaded under its number", async () => {
   for (const name of ["FIRESTORE_EMULATOR_HOST", "FIREBASE_AUTH_EMULATOR_HOST"])
     assert.match(process.env[name] || "", /^(127\.0\.0\.1|localhost):\d+$/);
   const messages: string[] = [];
@@ -54,6 +54,7 @@ test("a report finalized on the phone is attached under its number", async () =>
   require.cache[headers] = { id: headers, filename: headers, loaded: true, exports: { cookies: async () => ({ get: () => undefined }) } } as never;
   const { adminApp, adminAuth, adminDb: db } = await import("@/lib/firebase/admin");
   const { dispatchEffect } = await import("./effects");
+  const { documentHandlers } = await import("./document-http");
   // The mail rules send only for the live project; the database is already bound to the local one.
   process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID = "field-operational-manager";
   try {
@@ -66,8 +67,16 @@ test("a report finalized on the phone is attached under its number", async () =>
       { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email, password: "parola123", returnSecureToken: true }) },
     );
     const authorization = `Bearer ${(await signedIn.json()).idToken}`;
-    const names = async (fields: Record<string, unknown>) => {
-      const id = `work-${randomUUID()}`;
+    const { GET } = documentHandlers(async () => ({ uid, role: "tehnician", displayName: uid }) as never);
+    const downloaded = async (query: string) => {
+      const response = await GET(new NextRequest(`http://localhost/api/mobile/document?${query}`));
+      assert.equal(response.status, 200, await response.clone().text());
+      assert.equal(Buffer.from(await response.arrayBuffer()).subarray(0, 5).toString(), "%PDF-");
+      return response.headers.get("Content-Disposition");
+    };
+    let id = "";
+    const finalize = async (fields: Record<string, unknown>) => {
+      id = `work-${randomUUID()}`;
       await db.doc(`lucrari/${id}`).set({
         clientId, client: "Client", locationId: "l1", locatie: "Sediu", tehnicieni: [uid], dataEmiterii: "28.12.2026 10:00", dataInterventie: "28.12.2026 10:00",
         raportGenerat: true, statusLucrare: "Finalizat", constatareLaLocatie: "Constatare", descriereInterventie: "Lucrări", ...fields,
@@ -79,12 +88,28 @@ test("a report finalized on the phone is attached under its number", async () =>
         { status: "sent" },
       );
       assert.equal(messages.length, 1);
-      return [...messages[0].matchAll(/Content-Disposition: attachment; filename="?([^"\r\n;]+)/g)].map((match) => match[1]);
+      return {
+        subject: messages[0].match(/^Subject: (.*)$/m)?.[1].trim(),
+        files: [...messages[0].matchAll(/Content-Disposition: attachment; filename="?([^"\r\n;]+)/g)].map((match) => match[1]),
+      };
     };
-    assert.deepEqual(await names({ tipLucrare: "Intervenție", nrLucrare: "#002638", numarRaport: "#002638" }), ["Raport_Interventie_002638.pdf"]);
-    assert.deepEqual(await names({ tipLucrare: "Revizie", nrLucrare: "#002639", numarRaport: "#002639" }), ["Raport_Interventie_002639.pdf", "Fise_Operatiuni_002639.pdf"]);
+    assert.deepEqual(await finalize({ tipLucrare: "Intervenție", nrLucrare: "#002638", numarRaport: "#002638" }), {
+      subject: "Raport Interventie #002638 - Client - 28.12.2026",
+      files: ["Raport_Interventie_002638.pdf"],
+    });
+    assert.equal(await downloaded(`workId=${id}`), 'attachment; filename="Raport_Interventie_002638.pdf"');
+    assert.deepEqual(await finalize({ tipLucrare: "Revizie", nrLucrare: "#002639", numarRaport: "#002639" }), {
+      subject: "Raport Interventie #002639 - Client - 28.12.2026",
+      files: ["Raport_Interventie_002639.pdf", "Fise_Operatiuni_002639.pdf"],
+    });
+    await db.doc(`lucrari/${id}/revisions/e1`).set({ equipmentId: "e1", equipmentName: "Ușă", sections: [] });
+    assert.equal(await downloaded(`workId=${id}&revision=e1`), 'attachment; filename="Fisa_revizie_002639.pdf"');
+    assert.equal(await downloaded(`workId=${id}&revision=all`), 'attachment; filename="Fise_Operatiuni_002639.pdf"');
     // Older tickets may hold only the report's number.
-    assert.deepEqual(await names({ tipLucrare: "Intervenție", numarRaport: "#000412" }), ["Raport_Interventie_000412.pdf"]);
+    assert.deepEqual(await finalize({ tipLucrare: "Intervenție", numarRaport: "#000412" }), {
+      subject: "Raport Interventie #000412 - Client - 28.12.2026",
+      files: ["Raport_Interventie_000412.pdf"],
+    });
   } finally {
     await db.terminate();
     const { deleteApp } = await import("firebase-admin/app");
