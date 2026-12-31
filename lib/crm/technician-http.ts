@@ -211,7 +211,7 @@ async function download(request: NextRequest, uid: string, q: URLSearchParams) {
         name || "Document_FOM.pdf",
       )
         .normalize("NFD")
-        .replace(/[^\w. -]/g, "_")}"`,
+        .replace(/[^\w.# -]/g, "_")}"`,
       "X-Content-Type-Options": "nosniff",
     },
   });

@@ -58,7 +58,9 @@ import { DashboardHeader } from "@/components/dashboard-header"
 import { DashboardShell } from "@/components/dashboard-shell"
 import { Skeleton } from "@/components/ui/skeleton"
 import { documentClientPdfFields } from "@/lib/work-documents/document-client-snapshot"
-import { generateDevizPdf } from "@/lib/utils/offer-pdf"
+import { devizPdfFileName, generateDevizPdf } from "@/lib/utils/offer-pdf"
+import { savedVersionNumber, ticketNumber } from "@/lib/work-documents/document-number"
+import { triggerBlobDownload } from "@/lib/work-documents/shared"
 
 interface ArchivedWorkDetailPageProps {
   params: Promise<{ id: string }>
@@ -267,10 +269,10 @@ export default function ArchivedWorkDetailPage({ params }: ArchivedWorkDetailPag
         preparedAtRaw?.toDate?.() ||
         (preparedAtRaw instanceof Date ? preparedAtRaw : typeof preparedAtRaw === "string" ? preparedAtRaw : new Date())
 
-      const blob = await generateDevizPdf({
+      const input = {
         id: String(lucrare.id),
-        numarRaport: String((lucrare as any)?.numarRaport || ""),
-        offerNumber: Number((lucrare as any)?.devizSendCount || 0),
+        numarRaport: ticketNumber(lucrare),
+        offerNumber: savedVersionNumber("deviz", lucrare),
         client: String(lucrare.client || ""),
         fromCompany: "NRG Access Systems SRL",
         products: sourceProducts.map((product: any) => ({
@@ -289,11 +291,8 @@ export default function ArchivedWorkDetailPage({ params }: ArchivedWorkDetailPag
           address: String((lucrare as any)?.clientInfo?.adresa || client?.adresa || ""),
         },
         ...documentClientPdfFields((lucrare as any)?.devizClientSnapshot),
-      } as any)
-
-      const blobUrl = URL.createObjectURL(blob)
-      window.open(blobUrl, "_blank")
-      setTimeout(() => URL.revokeObjectURL(blobUrl), 60_000)
+      } as any
+      triggerBlobDownload(await generateDevizPdf(input), devizPdfFileName(input))
     } catch (error) {
       console.error("Eroare la regenerarea devizului arhivat:", error)
       if (openLegacy()) return

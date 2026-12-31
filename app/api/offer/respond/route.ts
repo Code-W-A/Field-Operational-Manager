@@ -5,6 +5,7 @@ import { logOfferEvent } from "@/lib/offer/offer-events.server"
 import { logOfferPortalEvent } from "@/lib/offer/portal-audit"
 import { normalizeClientInfo } from "@/lib/offer/client-info"
 import { generateCertifiedLucrariOfferPdf } from "@/lib/offer/certified-pdf.server"
+import { ticketNumber } from "@/lib/work-documents/document-number"
 import { notifyOfferIssuerOfAcceptance, type OfferAcceptanceNotification } from "@/lib/offer/acceptance-notification.server"
 
 function toDate(value: any): Date | null {
@@ -63,9 +64,10 @@ async function sendResponseConfirmation(params: {
     return
   }
 
+  const number = ticketNumber(params.work)
   const subject = `${
     params.action === "accept" ? "Confirmare acceptare ofertă" : "Confirmare răspuns – refuz ofertă"
-  } – tichet ${params.work?.numarRaport || params.lucrareId}`
+  }${number && ` – tichet ${number}`}`
   const base = resolveBaseUrl(params.req)
   const ofertaUrl = typeof params.work?.ofertaDocument?.url === "string" ? params.work.ofertaDocument.url : ""
   const downloadLink =

@@ -64,13 +64,13 @@ const mocks = {
   `,
   '@/lib/settings/offer-vat': `export const DEFAULT_OFFER_VAT_PERCENT = 21; export const getDefaultOfferVatPercent = async () => 21;`,
   '@/lib/utils/offer-pdf': `
+    export { devizPdfFileName, offerPdfFileName } from ${JSON.stringify(path.join(root, 'lib/utils/offer-pdf.ts'))};
     export const generateOfferPdf = async input => {
       window.fixture.pdfs.push(structuredClone(input));
       await new Promise(resolve => setTimeout(resolve, window.fixture.delay));
       return new Blob(['pdf'], { type: 'application/pdf' });
     };
     export const generateDevizPdf = generateOfferPdf;
-    export const devizPdfFileName = input => 'Deviz ' + input.numarRaport + '-' + input.offerNumber + '.pdf';
   `,
 }
 
@@ -203,7 +203,8 @@ async function open(page, kind) {
   await page.evaluate(kind => window.openEditor(kind), kind)
   const window_ = editor(page, kind)
   await expect(window_.getByText('contact@example.test', { exact: true })).toBeVisible()
-  await window_.evaluate(element => Promise.all(element.getAnimations({ subtree: true }).map(animation => animation.finished)))
+  // One that is cancelled, when a button turns on in the meantime, has ended too.
+  await window_.evaluate(element => Promise.allSettled(element.getAnimations({ subtree: true }).map(animation => animation.finished)))
   return window_
 }
 
@@ -907,7 +908,7 @@ const scenarios = {
     const download = page.waitForEvent('download')
     await window_.getByRole('button', { name: 'Descarcă', exact: true }).first().click()
     await expect(window_.getByRole('button', { name: 'Se descarcă...' })).toHaveCount(1)
-    expect((await download).suggestedFilename()).toBe('Deviz 000101-1.pdf')
+    expect((await download).suggestedFilename()).toBe('Deviz #000101-DEV1.pdf')
     const state = await fixture(page, () => window.fixture)
     expect(state.pdfs).toHaveLength(1)
     expect(state.pdfs[0]).toMatchObject({ products: [{ name: 'Deplasare', quantity: 1, price: 356 }], adjustmentPercent: 10, preparedAt: '22.12.2026', preparedBy: 'Dispecer Test' })
@@ -921,7 +922,7 @@ const scenarios = {
     await window_.getByLabel('Denumire 1').fill('Deplasare modificată')
     let download = page.waitForEvent('download')
     await window_.getByRole('button', { name: 'Descarcă PDF' }).click()
-    expect((await download).suggestedFilename()).toBe('oferta_000101_previzualizare.pdf')
+    expect((await download).suggestedFilename()).toBe('Oferta #000101-OF3 previzualizare.pdf')
     expect((await fixture(page, () => window.fixture.pdfs)).at(-1).products[0].name).toBe('Deplasare modificată')
     await expect(window_.getByText(UNSAVED.offer)).toBeVisible()
     await window_.getByRole('button', { name: 'Salvează', exact: true }).click()
@@ -930,12 +931,59 @@ const scenarios = {
     await expect(window_.getByText(UNSAVED.offer)).toHaveCount(0)
     download = page.waitForEvent('download')
     await window_.getByRole('button', { name: 'Descarcă PDF' }).click()
-    expect((await download).suggestedFilename()).toBe('oferta_000101_versiunea_3.pdf')
+    expect((await download).suggestedFilename()).toBe('Oferta #000101-OF3.pdf')
     expect((await fixture(page, () => window.fixture.pdfs)).at(-1).products[0].name).toBe('Deplasare modificată')
     await window_.getByRole('button', { name: 'Începe versiune nouă' }).click()
     await expect(window_.getByLabel('Denumire 1')).toBeEnabled()
     await expect(window_.getByRole('button', { name: 'Salvează', exact: true })).toBeEnabled()
     await done(page)
+  },
+
+  'numărul e al versiunii salvate, la fel în istoric, pe document și în e-mail, oricâte trimiteri': async () => {
+    for (const kind of KINDS) {
+      const label = version => `${kind === 'offer' ? 'OF' : 'DEV'}${version}`, file = version => `${kind === 'offer' ? 'Oferta' : 'Deviz'} #002638-${label(version)}.pdf`
+      const page = await ticket({ work: { nrLucrare: '#002638', numarRaport: '', offerSendCount: 6, devizSendCount: 6 } })
+      const mails = []
+      page.on('request', request => { if (request.url().endsWith('/api/users/invite')) mails.push(request.postDataJSON()) })
+      const send = async times => {
+        const window_ = await open(page, kind)
+        await button(window_, SEND[kind]).click()
+        await expect.poll(() => mails.length).toBe(times)
+        await expect(window_.getByText('Status: success')).toBeVisible()
+        await button(window_, 'Închide').click()
+        await expect(window_).toHaveCount(0)
+      }
+      let window_ = await open(page, kind)
+      for (const version of [1, 2]) await expect(window_.getByText(new RegExp(`^${label(version)} · 22\\.12\\.2026`))).toHaveCount(1)
+      let download = page.waitForEvent('download')
+      await button(window_, 'Descarcă PDF').click()
+      expect((await download).suggestedFilename()).toBe(file(2))
+      await expect(button(window_, 'Închide')).toBeEnabled()
+      await button(window_, 'Închide').click()
+      // The same version sent again is the same document.
+      await send(1)
+      await send(2)
+      expect(mails.map(mail => mail.attachments[0].filename)).toEqual([file(2), file(2)])
+      expect((await fixture(page, () => window.fixture.pdfs)).map(pdf => [pdf.numarRaport, pdf.offerNumber])).toEqual([['#002638', 2], ['#002638', 2], ['#002638', 2]])
+      if (kind === 'deviz') {
+        expect(mails[1].subject).toBe('Deviz pentru tichetul #002638')
+        expect((await fixture(page, () => window.fixture.work.devizDocument)).numarDeviz).toBe('#002638-DEV2')
+      }
+
+      window_ = await open(page, kind)
+      if (kind === 'offer') await button(window_, 'Începe versiune nouă').click()
+      await window_.getByLabel('Discount (%)').fill('5')
+      download = page.waitForEvent('download')
+      await button(window_, 'Descarcă PDF').click()
+      expect((await download).suggestedFilename()).toBe(file(3).replace('.pdf', ' previzualizare.pdf'))
+      await expect(button(window_, 'Salvează')).toBeEnabled()
+      await button(window_, 'Salvează').click()
+      await expect(window_.getByText(new RegExp(`^${label(3)} · `))).toHaveCount(1)
+      download = page.waitForEvent('download')
+      await button(window_, 'Descarcă PDF').click()
+      expect((await download).suggestedFilename()).toBe(file(3))
+      await done(page)
+    }
   },
 
   'cât se salvează, fereastra nu se închide și nimic nu se apasă': async () => {

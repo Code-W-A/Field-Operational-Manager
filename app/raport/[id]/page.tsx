@@ -33,6 +33,8 @@ import { WORK_STATUS } from "@/lib/utils/constants"
 import { Textarea } from "@/components/ui/textarea"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { generateRevisionOperationsPDF } from "@/lib/pdf/revision-operations"
+import { documentFileName } from "@/lib/work-documents/document-file-name"
+import { ticketNumber } from "@/lib/work-documents/document-number"
 import { useTargetList } from "@/hooks/use-settings"
 import { asksFailureCause, failureCauseOptionsFromSettings, resolveFailureCauseLabel } from "@/lib/utils/failure-causes"
 import { ensureAutoCheckOut } from "@/lib/attendance/auto-pontaj"
@@ -565,17 +567,16 @@ export default function RaportPage({ params }: { params: Promise<{ id: string }>
     setIsEmailSending(true)
     try {
       const workId = String(updatedLucrare.id || paramsId)
-      const workNumRaw = String(updatedLucrare.nrLucrare || updatedLucrare.numarRaport || workId)
-      const workNum = workNumRaw.replace(/^#\s*/, "").replace(/[\\/:*?"<>|]+/g, "").trim().replace(/\s+/g, "_")
+      const number = ticketNumber(updatedLucrare)
       const formData = new FormData()
       formData.append("recipientMode", "current-ticket")
       formData.append("lucrareId", workId)
       formData.append("manualEmails", JSON.stringify(useManualRecipients ? manualEmails : []))
-      formData.append("pdfFile", new File([pdfBlob], `Raport_Interventie_${workNum}.pdf`, { type: "application/pdf" }))
+      formData.append("pdfFile", new File([pdfBlob], documentFileName("Raport", number), { type: "application/pdf" }))
       if (String(updatedLucrare.tipLucrare || "").toLowerCase() === "revizie") {
         try {
           const opsBlob = await generateRevisionOperationsPDF(workId)
-          formData.append("opsPdfFile", new File([opsBlob], `Fise_Operatiuni_${workNum}.pdf`, { type: "application/pdf" }))
+          formData.append("opsPdfFile", new File([opsBlob], documentFileName("Fise operatiuni", number), { type: "application/pdf" }))
         } catch (error) {
           console.warn("Nu s-au putut atașa fișele de operațiuni:", error)
         }
@@ -1938,10 +1939,7 @@ export default function RaportPage({ params }: { params: Promise<{ id: string }>
                   const url = URL.createObjectURL(blob)
                   const a = document.createElement('a')
                   a.href = url
-                    const numRaw = String(lucrare?.nrLucrare || lucrare?.numarRaport || paramsId || "")
-                    const num = numRaw.replace(/^#\s*/, "").replace(/[\\/:*?"<>|]+/g, "").trim().replace(/\s+/g, "_")
-                    const clientPart = String(lucrare?.client || "Interventie").replace(/[\\/:*?"<>|]+/g, "").trim().replace(/\s+/g, "_")
-                    a.download = `Raport_${clientPart}_${num}.pdf`
+                  a.download = documentFileName("Raport", ticketNumber(lucrare))
                   document.body.appendChild(a)
                   a.click()
                   document.body.removeChild(a)

@@ -11,6 +11,7 @@ import { renderServiceReport } from "@/lib/pdf/service-report";
 import { renderInstallationPdf } from "@/lib/pdf/installation-render";
 import { installationService } from "@/lib/installations/service";
 import { documentFileName } from "@/lib/work-documents/document-file-name";
+import { ticketNumber } from "@/lib/work-documents/document-number";
 import { technicianService, TechnicianError } from "./service";
 import { assigned, type Actor } from "@/packages/fom-domain";
 import { withDocumentClientSnapshot } from "@/lib/work-documents/document-client-snapshot";
@@ -74,7 +75,7 @@ export async function workDocument(
     )
   )
     throw new TechnicianError("Document inaccesibil.", 403);
-  const number = w.nrLucrare || w.numarRaport || workId;
+  const number = ticketNumber(w);
   if (w.installation?.schemaVersion === 1) {
     const list = await installationService(db).list(
       a,
@@ -101,20 +102,20 @@ export async function workDocument(
     return {
       bytes: Buffer.from(doc.output("arraybuffer")),
       filename: sheetId
-        ? documentFileName("Fisa_montaj", number, sheet?.workDate)
-        : documentFileName("Proces_verbal_instalare", number),
+        ? documentFileName("Fisa montaj", number, sheet?.workDate)
+        : documentFileName("Proces verbal instalare", number),
     };
   }
   if (revision && w.tipLucrare === "Revizie")
     return {
       bytes: await revisionPdf(db, w, revision === "all" ? undefined : revision, a.role === "tehnician"),
-      filename: documentFileName(revision === "all" ? "Fise_Operatiuni" : "Fisa_revizie", number),
+      filename: documentFileName(revision === "all" ? "Fise operatiuni" : "Fisa revizie", number),
     };
   if (!w.raportGenerat)
     throw new TechnicianError("Raportul nu este încă generat.", 409);
   return {
     bytes: await servicePdf(db, w),
-    filename: documentFileName("Raport_Interventie", number),
+    filename: documentFileName("Raport", number),
   };
 }
 

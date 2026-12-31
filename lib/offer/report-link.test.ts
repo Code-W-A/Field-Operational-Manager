@@ -48,7 +48,7 @@ test("the link of the offer opens the report, also after the answer, and changes
     const response = await open("lucrareId=ticket&t=good")
     assert.equal(response.status, 200)
     assert.equal(response.headers.get("content-type"), "application/pdf")
-    assert.equal(response.headers.get("content-disposition"), 'inline; filename="Raport_002638.pdf"')
+    assert.equal(response.headers.get("content-disposition"), 'inline; filename="Raport #002638.pdf"')
     assert.match(response.headers.get("cache-control"), /no-store/)
     assert.equal(Buffer.from(await response.arrayBuffer()).subarray(0, 5).toString(), "%PDF-")
     assert.equal(state.writes, 0)

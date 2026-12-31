@@ -4,9 +4,13 @@ import { chromium } from '@playwright/test'
 import { createServer } from 'node:http'
 import assert from 'node:assert/strict'
 import path from 'node:path'
-import { readFileSync } from 'node:fs'
+import { mkdirSync, readFileSync } from 'node:fs'
+import postcss from 'postcss'
+import tailwind from 'tailwindcss'
+import loadConfig from 'tailwindcss/loadConfig.js'
 
 const root = process.cwd()
+const SHOTS = path.join(root, 'test-results/offer-attachments')
 const mocks = {
   "@/lib/firebase/config": `export const db = null; export const auth = { currentUser: null }; export const storage = null;`,
   '@/lib/firebase/firestore': `
@@ -31,6 +35,7 @@ const mocks = {
   '@/hooks/use-settings': `const items = []; export const useTargetList = () => ({ items }); export const useTargetValue = () => ({ value: 1 });`,
   '@/lib/settings/offer-vat': `export const DEFAULT_OFFER_VAT_PERCENT = 21; export const getDefaultOfferVatPercent = async () => 21;`,
   '@/lib/utils/offer-pdf': `
+    export { devizPdfFileName, offerPdfFileName } from ${JSON.stringify(path.join(root, 'lib/utils/offer-pdf.ts'))};
     export const generateOfferPdf = async (input) => {
       window.fixture.generatedInputs.push(structuredClone(input));
       if (window.fixture.pdfFailure) throw new Error('generator failed');
@@ -61,13 +66,19 @@ const conditions = ['Plata: avans', 'Livrare: 2 zile', 'Instalare: 1 zi'];
 window.fixture = { work: { id: 'ticket', clientId: 'client', locationId: 'location', client: 'Demo', locatie: 'Locație', preluatDispecer: true, products, conditiiOferta: conditions, offerVersions: [{ savedAt:'2026-11-15T10:00:00Z', products, total:100, vatPercent:21, adjustmentPercent:0, conditions }] }, client: { id: 'client', nume: 'Demo', locatii:[{ id:'location', nume:'Locație', persoaneContact:[{nume:'Contact', email:'client@example.test'}]}] }, opportunity: { id:'opportunity', code:'OP.36', title:'Înlocuire barieră', clientId:'client', ownerId:'test', pipelineStage:'OFERTA_TRANSMISA', opportunityType:'OFERTE' }, offers: [{id:'draft-test', version:1, status:'DRAFT', subject:'Ofertă OP.36', message:'Bună ziua', snapshot:{ products, optionalProducts:[], conditions, vatPercent:21, adjustmentPercent:0, validityText:'30 zile', comments:'', subtotal:100, total:100 }}], reads:[], writes:[], toasts:[], generatedInputs:[] };
 function Ticket() { const [open,setOpen] = React.useState(true); return <><button onClick={()=>setOpen(true)}>Redeschide oferta</button><OfferEditorDialog lucrareId='ticket' open={open} onOpenChange={setOpen} initialProducts={products}/></> }
 createRoot(document.getElementById('root')).render(location.search.includes('crm') ? <OpportunityOffersPage/> : <Ticket/>);
-`, loader: 'tsx', resolveDir: root }, bundle: true, write: false, platform: 'browser', format: 'iife', jsx: 'automatic', tsconfig: path.join(root, 'tsconfig.json'), define: { 'process.env.NODE_ENV': '"test"' }, plugins: [{ name: 'adapters', setup(b) {
+`, loader: 'tsx', resolveDir: root }, bundle: true, write: false, platform: 'browser', format: 'iife', jsx: 'automatic', metafile: true, tsconfig: path.join(root, 'tsconfig.json'), define: { 'process.env.NODE_ENV': '"test"' }, plugins: [{ name: 'adapters', setup(b) {
   b.onResolve({ filter: /.*/ }, args => mocks[args.path] ? { path: args.path, namespace: 'mock' } : undefined)
   b.onLoad({ filter: /.*/, namespace: 'mock' }, args => ({ contents: mocks[args.path], loader: 'tsx', resolveDir: root }))
 } }] })
+const sources = Object.keys(result.metafile.inputs).filter(file => /\.tsx?$/.test(file) && !file.includes('node_modules'))
+const css = await postcss([tailwind({
+  ...loadConfig(path.join(root, 'tailwind.config.ts')),
+  content: sources.map(file => ({ raw: readFileSync(path.join(root, file), 'utf8'), extension: 'tsx' })),
+})]).process(readFileSync(path.join(root, 'app/globals.css'), 'utf8'), { from: undefined })
+mkdirSync(SHOTS, { recursive: true })
 const server = createServer((req, res) => {
   if(req.url === '/bundle.js') { res.setHeader('Content-Type','text/javascript'); return res.end(result.outputFiles[0].text) }
-  if(req.url === '/styles.css') { res.setHeader('Content-Type','text/css'); return res.end(readFileSync('/tmp/fom-attachments-browser.css')) }
+  if(req.url === '/styles.css') { res.setHeader('Content-Type','text/css'); return res.end(css.css) }
   res.end('<!doctype html><html><head><link rel="stylesheet" href="/styles.css"/></head><body><div id="root"></div><script src="/bundle.js"></script></body></html>')
 })
 await new Promise(resolve => server.listen(0,'127.0.0.1',resolve))
@@ -102,7 +113,7 @@ try {
     await page.getByRole('button',{name:kind==='crm'?'Încarcă draft':'Redeschide oferta',exact:true}).click()
     await page.getByRole('button',{name:'Fișă tehnică.pdf',exact:true}).waitFor()
     await page.getByRole("button",{name:"Atașează fișiere",exact:true}).scrollIntoViewIfNeeded()
-    await page.screenshot({animations:"disabled",path:`/tmp/fom-attachments-${kind}${viewport.width < 500 ? "-narrow" : ""}.png`,fullPage:true})
+    await page.screenshot({animations:"disabled",path:path.join(SHOTS, `${kind}${viewport.width < 500 ? "-narrow" : ""}.png`),fullPage:true})
     const bounds = await page.getByRole("button",{name:"Atașează fișiere",exact:true}).boundingBox();
     assert.ok(bounds && bounds.x >= 0 && bounds.x + bounds.width <= viewport.width, 'Attachment button stays inside viewport');
     await files.setInputFiles({name:'program.exe',mimeType:'application/octet-stream',buffer:Buffer.from('bad')})
@@ -115,6 +126,7 @@ try {
       await page.getByRole('button',{name:'Emite ofertă',exact:true}).click()
       await page.waitForFunction(()=>window.fixture.toasts.some(t=>String(t.description).includes('SMTP indisponibil')))
       assert.equal((await page.evaluate(()=>window.fixture.issued.emailAttachments)).length,1)
+      assert.equal(await page.evaluate(()=>window.fixture.issued.pdfFilename),'Oferta #OP.36-OF1.pdf')
       await page.getByRole('button',{name:'Close',exact:true}).click()
       await page.getByRole('button',{name:'Ofertă nouă',exact:true}).click()
       assert.equal(await page.getByRole('button',{name:'Fișă tehnică.pdf',exact:true}).count(),0)

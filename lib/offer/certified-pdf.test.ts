@@ -41,3 +41,20 @@ test("the record of the proof has no undefined field, which Firestore would refu
     }
   }
 })
+
+test("the proof has the number of the accepted version, also after another one was saved", async () => {
+  const { generateCertifiedLucrariOfferPdf, generateCertifiedCrmOfferPdf } = await proof
+  const [first, second] = ["2026-12-20T10:00:00.000Z", "2026-12-28T11:00:00.000Z"]
+  const work = {
+    nrLucrare: "#002638", client: "Client", products, offerSendCount: 4, offerVersions: [{ savedAt: first }, { savedAt: second }],
+    acceptedOfferSnapshot: { savedAt: first, products },
+  }
+  const record = await generateCertifiedLucrariOfferPdf({ lucrareId: "ticket", work: { ...work, offerResponse: answer("accept", { versionSavedAt: first }) }, action: "accept" })
+  assert.equal(record.filename, "Oferta #002638-OF1 dovada acceptare.pdf")
+  assert.match(record.storagePath, /^tichete\/ticket\/oferta-dovada\/\d+_Oferta__002638-OF1_dovada_acceptare\.pdf$/)
+  const refused = await generateCertifiedCrmOfferPdf({
+    offerId: "offer", opportunity: { code: "OP.26" }, offer: { opportunityId: "opp", version: 3, snapshot: { products }, response: answer("reject") }, action: "reject",
+  })
+  assert.equal(refused.filename, "Oferta #OP.26-OF3 dovada refuz.pdf")
+  assert.match(refused.storagePath, /^crm\/opportunities\/opp\/offer-certified\/\d+_Oferta__OP\.26-OF3_dovada_refuz\.pdf$/)
+})

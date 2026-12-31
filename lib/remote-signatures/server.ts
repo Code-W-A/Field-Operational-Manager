@@ -106,7 +106,7 @@ async function send(r: Data, stage: MailStage, link: string) {
       ? [
           {
             filename: documentFileName(
-              r.target.kind === "report" ? "Raport_Interventie" : "Document",
+              r.target.kind === "report" ? "Raport" : "Document",
               number,
             ),
             content: await signingPdf(r),
@@ -114,7 +114,7 @@ async function send(r: Data, stage: MailStage, link: string) {
           ...(r.target.kind === "report" && r.document.tipLucrare === "Revizie"
             ? [
                 {
-                  filename: documentFileName("Fise_Operatiuni", number),
+                  filename: documentFileName("Fise operatiuni", number),
                   content: await signingPdf(r, true),
                 },
               ]

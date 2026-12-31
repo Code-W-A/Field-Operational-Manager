@@ -15,6 +15,8 @@ import { Upload, FileText, Download, Trash2, AlertCircle, Check, Eye } from "luc
 import { useAuth } from "@/contexts/AuthContext"
 import { ReportGenerator } from "@/components/report-generator"
 import { generateRevisionOperationsPDF } from "@/lib/pdf/revision-operations"
+import { documentFileName } from "@/lib/work-documents/document-file-name"
+import { ticketNumber } from "@/lib/work-documents/document-number"
 import { NoInvoiceReasonDialog } from "@/components/no-invoice-reason-dialog"
 import { ClientInfoText } from "@/components/offer/client-info-field"
 
@@ -98,8 +100,7 @@ export function DocumentUpload({ lucrareId, lucrare, onLucrareUpdate, hideOferta
   // Primește blob-ul PDF și forțează descărcarea cu un nume sugestiv
   const handleReportGenerate = (blob: Blob) => {
     const url = URL.createObjectURL(blob)
-    const fileName = `Raport_${lucrare?.nrLucrare || lucrare?.numarRaport || lucrareId}.pdf`
-    triggerDownload(url, fileName)
+    triggerDownload(url, documentFileName("Raport", ticketNumber(lucrare)))
     setTimeout(() => URL.revokeObjectURL(url), 5000)
   }
 

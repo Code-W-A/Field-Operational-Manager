@@ -12,6 +12,7 @@ import { useTargetValue } from "@/hooks/use-settings"
 import { generateDevizPdf, devizPdfFileName, type OfferPdfInput } from "@/lib/utils/offer-pdf"
 import { buildAutoDevizProducts } from "@/lib/deviz/auto-deviz"
 import { inferOfferVersionAdjustmentPercent } from "@/lib/work-documents/offer-pdf-input"
+import { commercialNumber, savedVersionNumber, ticketNumber, versionOnScreen } from "@/lib/work-documents/document-number"
 import { loadWorkDocumentRecipient } from "@/lib/work-documents/recipient"
 import { DEFAULT_OFFER_VAT_PERCENT, getDefaultOfferVatPercent } from "@/lib/settings/offer-vat"
 import {
@@ -228,7 +229,7 @@ export function DevizEditorDialog({
 
   const buildPdfInput = (documentWork: any, documentProducts: ProductItem[], number: number): OfferPdfInput => ({
     id: String(lucrareId),
-    numarRaport: String((documentWork as any)?.numarRaport || ""),
+    numarRaport: ticketNumber(documentWork),
     offerNumber: number,
     client: documentWork?.client || "",
     attentionTo: documentWork?.persoanaContact || "",
@@ -261,7 +262,8 @@ export function DevizEditorDialog({
       const clientSnapshot = freshWork.devizClientSnapshot || latestVersion?.clientSnapshot ||
         (latestVersion ? null : await loadDocumentClientSnapshot(freshWork))
       const documentWork = withDocumentClientSnapshot(freshWork, clientSnapshot)
-      const input = buildPdfInput(documentWork, products, Math.max(1, Number(freshWork.devizSendCount) || 0))
+      const shown = versionOnScreen("deviz", freshWork, savedVersion?.savedAt, needsSave)
+      const input = buildPdfInput(documentWork, products, shown.number)
       if (!products.length) {
         const legacyUrl = String(freshWork.devizDocument?.url || "").trim()
         if (!legacyUrl) throw new Error("Adăugați cel puțin un produs în deviz.")
@@ -269,7 +271,7 @@ export function DevizEditorDialog({
         if (!response.ok) throw new Error("Nu s-a putut descărca devizul.")
         triggerBlobDownload(await response.blob(), devizPdfFileName(input))
       } else {
-        triggerBlobDownload(await generateDevizPdf(input), devizPdfFileName(input))
+        triggerBlobDownload(await generateDevizPdf(input), devizPdfFileName(input, shown.saved ? "" : "previzualizare"))
       }
     } catch (error) {
       toast({ title: "Eroare descărcare", description: error instanceof Error ? error.message : "Nu s-a putut genera PDF-ul.", variant: "destructive" })
@@ -313,15 +315,17 @@ export function DevizEditorDialog({
 
       const clientSnapshot = latestVersion.clientSnapshot || null
       const documentWork = withDocumentClientSnapshot(freshWork, clientSnapshot)
-      const input = buildPdfInput(documentWork, latestVersion.products, Number(documentWork?.devizSendCount || 0) + 1)
+      const versionNumber = savedVersionNumber("deviz", freshWork, latestVersion.savedAt)
+      const input = buildPdfInput(documentWork, latestVersion.products, versionNumber)
       const blob = await generateDevizPdf(input)
       const fileName = devizPdfFileName(input)
       const attachmentBase64 = await blobToBase64(blob)
       const sentAtIso = new Date().toISOString()
-      const subject = `Deviz pentru tichetul ${freshWork?.numarRaport || freshWork?.id || lucrareId}`
+      const number = ticketNumber(freshWork)
+      const subject = number ? `Deviz pentru tichetul ${number}` : "Deviz pentru tichet"
       const html = `
         <div style="font-family:Arial,sans-serif;line-height:1.6;color:#0b1220">
-          <h2 style="margin:0 0 12px;color:#0f56b3">Deviz tichetul ${freshWork?.numarRaport || freshWork?.id || lucrareId}</h2>
+          <h2 style="margin:0 0 12px;color:#0f56b3">${subject}</h2>
           <p style="margin:8px 0 12px;color:#0b1220">Atașat găsiți devizul aferent tichetului, cu pozițiile introduse manual.</p>
           <p style="margin:8px 0;color:#0b1220"><strong>Total fără TVA:</strong> ${latestVersion.total.toFixed(2)} lei</p>
           <p style="margin:8px 0;color:#64748b">Locație: ${documentWork.locatie || "-"}</p>
@@ -373,7 +377,7 @@ export function DevizEditorDialog({
           fileName,
           uploadedAt: sentAtIso,
           uploadedBy: userData?.displayName || userData?.email || "—",
-          numarDeviz: `${String((freshWork as any)?.numarRaport || lucrareId)}-${Number((freshWork as any)?.devizSendCount || 0) + 1}`,
+          numarDeviz: commercialNumber("deviz", number, versionNumber),
           dataDeviz: sentAtIso.slice(0, 10),
         },
       } as any)
@@ -382,7 +386,7 @@ export function DevizEditorDialog({
         utilizator: userData?.displayName || userData?.email || "Utilizator",
         utilizatorId: userData?.uid || "system",
         actiune: "Trimitere deviz",
-        detalii: `Tichet: ${String((freshWork as any)?.numarRaport || lucrareId)}; Către: ${recipient}; Versiune: ${String(latestVersion.savedAt)}`,
+        detalii: `Tichet: ${number || lucrareId}; Către: ${recipient}; Versiune: ${String(latestVersion.savedAt)}`,
         tip: "Informație",
         categorie: "Email",
       })

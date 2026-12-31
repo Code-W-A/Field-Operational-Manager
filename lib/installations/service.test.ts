@@ -1505,8 +1505,8 @@ test("web and mobile PV delivery share one real PDF and one isolated email event
   const { workDocument } = await import("../technician/documents");
   const { id: sheetId, workDate } = (await service.list(tech, work.id)).sheets[0];
   const onPhone = { ...tech, displayName: "Tehnician unu" };
-  assert.equal((await workDocument(db, onPhone, work.id)).filename, "Proces_verbal_instalare_000100.pdf");
-  assert.equal((await workDocument(db, onPhone, work.id, sheetId)).filename, `Fisa_montaj_000100_${workDate}.pdf`);
+  assert.equal((await workDocument(db, onPhone, work.id)).filename, "Proces verbal instalare #000100.pdf");
+  assert.equal((await workDocument(db, onPhone, work.id, sheetId)).filename, `Fisa montaj #000100 ${workDate}.pdf`);
   const { NextRequest } = await import("next/server");
   const keys = ["MAIL_TRANSPORT_MODE", "MAIL_SINK_ALLOWED_DOMAINS", "APP_DEPLOYMENT_ENV"] as const;
   const previous = Object.fromEntries(keys.map(key => [key, process.env[key]]));
@@ -1528,7 +1528,7 @@ test("web and mobile PV delivery share one real PDF and one isolated email event
     assert.equal(email.provider, "sink");
     assert.equal(email.subject, "Proces-verbal de instalare — #000100");
     assert.deepEqual(email.to, ["test@example.invalid"]);
-    assert.equal(email.meta.pdfName, "Proces_verbal_instalare_000100.pdf");
+    assert.equal(email.meta.pdfName, "Proces verbal instalare #000100.pdf");
     assert(email.meta.pdfBytes > 1000);
     await sendInstallationCompletion(new NextRequest("http://localhost/api/mobile/commands"), work.id, effectId);
     assert.equal((await db.collection("emailEvents").where("lucrareId", "==", work.id).get()).size, 1);

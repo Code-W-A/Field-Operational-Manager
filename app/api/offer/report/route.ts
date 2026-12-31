@@ -2,6 +2,8 @@ import { NextResponse, type NextRequest } from "next/server"
 import { adminDb } from "@/lib/firebase/admin"
 import { logOfferPortalEvent } from "@/lib/offer/portal-audit"
 import { servicePdf } from "@/lib/technician/documents"
+import { documentFileName } from "@/lib/work-documents/document-file-name"
+import { ticketNumber } from "@/lib/work-documents/document-number"
 import { escapeHtml } from "@/lib/work-documents/offer-email-content"
 import { canResendReport } from "@/lib/work-documents/report-resend"
 
@@ -47,9 +49,8 @@ export async function GET(request: NextRequest) {
 
     const pdf = await servicePdf(adminDb, work)
     await log("success", "Raport deschis din emailul ofertei.")
-    const number = String(work.nrLucrare || work.numarRaport || "").replace(/[^\w-]/g, "")
     return new NextResponse(new Uint8Array(pdf), {
-      headers: { ...headers, "Content-Type": "application/pdf", "Content-Disposition": `inline; filename="Raport_${number || "tichet"}.pdf"` },
+      headers: { ...headers, "Content-Type": "application/pdf", "Content-Disposition": `inline; filename="${documentFileName("Raport", ticketNumber(work))}"` },
     })
   } catch (error) {
     console.error("[offer/report] Raportul nu a putut fi generat", error)

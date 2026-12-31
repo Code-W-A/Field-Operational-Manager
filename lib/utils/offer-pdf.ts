@@ -2,6 +2,8 @@ import { jsPDF } from "jspdf"
 import { ensurePdfFont } from "@/lib/pdf/font-loader"
 import { formatUiDate } from "@/lib/utils/time-format"
 import { CLIENT_INFO_LABEL } from "@/lib/offer/client-info"
+import { commercialNumber, ticketNumber } from "@/lib/work-documents/document-number"
+import { documentFileName } from "@/lib/work-documents/document-file-name"
 
 export interface OfferItem {
   name: string
@@ -12,9 +14,9 @@ export interface OfferItem {
 
 export interface OfferPdfInput {
   id: string
-  // Optional human-readable work number to display instead of the internal id
+  /** The ticket's number (in CRM, the opportunity's code). The internal id is never printed. */
   numarRaport?: string
-  // Sequential offer number for this work (1,2,3...)
+  /** The saved version, printed after the number: «-OF1», «-DEV1». */
   offerNumber?: number
   client: string
   attentionTo?: string
@@ -36,7 +38,6 @@ export interface OfferPdfInput {
   preparedAt?: string
   prestator?: { name?: string; cui?: string; reg?: string; address?: string }
   beneficiar?: { name?: string; cui?: string; reg?: string; address?: string }
-  documentType?: "offer" | "deviz"
   responseProof?: OfferResponseProof
 }
 
@@ -61,10 +62,10 @@ async function serverImport<T>(specifier: string): Promise<T> {
   return dynamicImport(specifier)
 }
 
-function formatDisplayWorkId(input: OfferPdfInput): string {
-  const value = String(input.numarRaport || "").trim()
-  if (value) return value.startsWith("#") ? value : `#${value}`
-  return `#${String(input.id)}`
+/** «tichetul #002638»; the number is missing only from very old tickets. */
+function ticketMention(input: OfferPdfInput): string {
+  const number = ticketNumber(input)
+  return number ? `tichetul ${number}` : "tichetul dumneavoastră"
 }
 
 async function getPdfLogoDataUrl(): Promise<string | null> {
@@ -190,7 +191,7 @@ function drawStandardFooter(doc: jsPDF, margin: number, width: number, pageHeigh
   renderColumn(footerRight, footerColX[2])
 }
 
-async function generatePricingDocumentPdf(input: OfferPdfInput): Promise<Blob> {
+export async function generateOfferPdf(input: OfferPdfInput): Promise<Blob> {
   const doc = new jsPDF({ unit: "mm", format: "a4" })
   // Ensure Unicode font is embedded (aliased to 'helvetica')
   try { await ensurePdfFont(doc) } catch {}
@@ -211,11 +212,8 @@ async function generatePricingDocumentPdf(input: OfferPdfInput): Promise<Blob> {
   const headerHeight = 16
   doc.setFillColor(73, 100, 155).rect(M, y, W, headerHeight, "F")
   doc.setTextColor(255).setFont("NotoSans", "bold").setFontSize(12)
-  const displayWorkId = formatDisplayWorkId(input)
-  const offerNo = typeof input.offerNumber === 'number' && input.offerNumber > 0 ? `-${input.offerNumber}` : ''
-  const documentLabel = input.documentType === "deviz" ? "Deviz" : "Oferta"
-  const title = normalizeForPdf(`${documentLabel} piese și servicii ${displayWorkId}${offerNo}`)
-  doc.text(title, M + 4, y + (headerHeight / 2) + 1)
+  const title = `Oferta piese și servicii ${commercialNumber("offer", input.numarRaport, input.offerNumber)}`
+  doc.text(normalizeForPdf(title.trim()), M + 4, y + (headerHeight / 2) + 1)
   // Logo (right)
   const logoDataUrl = await getPdfLogoDataUrl()
   if (logoDataUrl) {
@@ -251,12 +249,12 @@ async function generatePricingDocumentPdf(input: OfferPdfInput): Promise<Blob> {
   y += 6 + Math.max(prestLeftLines.length, prestRightLines.length)*5 + 6
 
   y += 14
-  // Intro paragraph (displayWorkId already includes e.g. #OP.26 — avoid "nr." + "#" redundancy)
+  // Intro paragraph (the number already has its "#", e.g. #OP.26 — avoid "nr." + "#" redundancy)
   doc.setFontSize(10).setFont("NotoSans", "normal")
   const equip = input.equipmentName ? `, echipament ${input.equipmentName}` : ""
   const loc = input.locationName ? `, la locația ${input.locationName}` : ""
   const intro = normalizeForPdf(
-    `Referitor la tichetul ${displayWorkId}${equip}${loc} vă facem cunoscute costurile aferente pieselor de schimb și serviciilor necesare remedierii, după cum urmează:`,
+    `Referitor la ${ticketMention(input)}${equip}${loc} vă facem cunoscute costurile aferente pieselor de schimb și serviciilor necesare remedierii, după cum urmează:`,
   )
   const introLines = doc.splitTextToSize(intro, W)
   introLines.forEach((line: string) => {
@@ -471,14 +469,13 @@ async function generatePricingDocumentPdf(input: OfferPdfInput): Promise<Blob> {
   return blob
 }
 
-async function generateDevizDocumentPdf(input: OfferPdfInput): Promise<Blob> {
+export async function generateDevizPdf(input: OfferPdfInput): Promise<Blob> {
   const doc = new jsPDF({ unit: "mm", format: "a4" })
   try { await ensurePdfFont(doc) } catch {}
 
   const M = 10
   const W = doc.internal.pageSize.getWidth() - 2 * M
   const PH = doc.internal.pageSize.getHeight()
-  const displayWorkId = formatDisplayWorkId(input)
   const prestator = input.prestator || {}
   const beneficiar = input.beneficiar || {}
   const logoDataUrl = await getPdfLogoDataUrl()
@@ -495,7 +492,8 @@ async function generateDevizDocumentPdf(input: OfferPdfInput): Promise<Blob> {
   const headerHeight = 16
   doc.setFillColor(73, 100, 155).rect(M, y, W, headerHeight, "F")
   doc.setTextColor(255).setFont("NotoSans", "bold").setFontSize(12)
-  doc.text(normalizeForPdf(`Deviz de reparatii pentru tichetul ${displayWorkId}`), M + 4, y + (headerHeight / 2) + 1)
+  const title = `Deviz ${commercialNumber("deviz", input.numarRaport, input.offerNumber)}`
+  doc.text(normalizeForPdf(title.trim()), M + 4, y + (headerHeight / 2) + 1)
 
   if (logoDataUrl) {
     const logoW = 24
@@ -525,7 +523,7 @@ async function generateDevizDocumentPdf(input: OfferPdfInput): Promise<Blob> {
 
   doc.setFont("NotoSans", "normal").setFontSize(11)
   const intro = normalizeForPdf(
-    `În urma intervenției efectuate la locația ${input.locationName || "-"}, echipamentul ${input.equipmentName || "-"}, conform tichetului ${displayWorkId} vă facem cunoscut mai jos devizul de reparații și detalierea costurilor:`,
+    `În urma intervenției efectuate la locația ${input.locationName || "-"}, echipamentul ${input.equipmentName || "-"}, conform ${ticketMention(input).replace("tichetul", "tichetului")} vă facem cunoscut mai jos devizul de reparații și detalierea costurilor:`,
   )
   const introLines = doc.splitTextToSize(intro, W - 4)
   introLines.forEach((line: string) => {
@@ -622,20 +620,11 @@ async function generateDevizDocumentPdf(input: OfferPdfInput): Promise<Blob> {
   return doc.output("blob")
 }
 
-// Generate Offer PDF as Blob using a clean layout
-export async function generateOfferPdf(input: OfferPdfInput): Promise<Blob> {
-  return generatePricingDocumentPdf({ ...input, documentType: "offer" })
+/** The file has the number printed in its header. `details`: e.g. «previzualizare», while it is not a saved version. */
+export function offerPdfFileName(input: OfferPdfInput, ...details: string[]): string {
+  return documentFileName("Oferta", commercialNumber("offer", input.numarRaport, input.offerNumber), ...details)
 }
 
-export function devizPdfFileName(input: OfferPdfInput): string {
-  const clean = (value: string) => value.replace(/[<>:"/\\|?*\x00-\x1f]/g, " ").replace(/\s+/g, " ").trim()
-  const client = clean(input.beneficiar?.name || input.client || "Client")
-  const location = clean(input.locationName || "Locație")
-  const equipment = clean(input.equipmentName || "Echipament")
-  const number = clean(`${input.numarRaport || input.id}-${Math.max(1, Number(input.offerNumber) || 0)}`)
-  return `Deviz ${client} ${location} ${equipment} - ${number}.pdf`
-}
-
-export async function generateDevizPdf(input: OfferPdfInput): Promise<Blob> {
-  return generateDevizDocumentPdf({ ...input, documentType: "deviz" })
+export function devizPdfFileName(input: OfferPdfInput, ...details: string[]): string {
+  return documentFileName("Deviz", commercialNumber("deviz", input.numarRaport, input.offerNumber), ...details)
 }

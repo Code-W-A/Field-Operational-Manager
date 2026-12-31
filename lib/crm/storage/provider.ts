@@ -26,7 +26,8 @@ class FirebaseStorageProvider implements StorageProvider {
     const storageRef = ref(storage, path)
     const uploadResult = await uploadBytes(storageRef, input.file, {
       contentType: input.file.type || "application/octet-stream",
-      contentDisposition: "inline",
+      // Saved from the browser, the file has its own name, not that of the path.
+      contentDisposition: `inline; filename*=UTF-8''${encodeURIComponent(input.file.name)}`,
     })
     const url = await getDownloadURL(uploadResult.ref)
 

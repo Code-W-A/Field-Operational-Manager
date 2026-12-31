@@ -1,7 +1,8 @@
 import { documentClientPdfFields } from "@/lib/work-documents/document-client-snapshot"
 import { getStorage } from "firebase-admin/storage"
 import { adminApp } from "@/lib/firebase/admin"
-import { formatOfferResponseProofText, generateOfferPdf, type OfferPdfInput, type OfferResponseProof } from "@/lib/utils/offer-pdf"
+import { formatOfferResponseProofText, generateOfferPdf, offerPdfFileName, type OfferPdfInput, type OfferResponseProof } from "@/lib/utils/offer-pdf"
+import { savedVersionNumber, ticketNumber } from "@/lib/work-documents/document-number"
 import { toOfferPdfItems } from "@/lib/offer/offer-pdf-items"
 import type { OfferResponseCertifiedPdf } from "@/lib/offer/evidence-types"
 
@@ -23,6 +24,9 @@ function safeFilePart(value: string) {
     .replace(/[^a-zA-Z0-9._-]/g, "_")
     .slice(0, 80) || "oferta"
 }
+
+const proofFileName = (input: OfferPdfInput, action: "accept" | "reject") =>
+  offerPdfFileName(input, "dovada", action === "accept" ? "acceptare" : "refuz")
 
 const mapProducts = toOfferPdfItems
 
@@ -103,8 +107,8 @@ export async function generateCertifiedLucrariOfferPdf(params: {
   const sourceVersion = String(response.versionSavedAt || snapshot?.savedAt || work.offerActionVersionSavedAt || "").trim()
   const input: OfferPdfInput = {
     id: params.lucrareId,
-    numarRaport: String(work.numarRaport || work.nrLucrare || ""),
-    offerNumber: Number(work.offerSendCount || 0) || undefined,
+    numarRaport: ticketNumber(work),
+    offerNumber: savedVersionNumber("offer", work, sourceVersion),
     client: String(work.client || work.clientInfo?.nume || ""),
     attentionTo: String(work.persoanaContact || ""),
     fromCompany: "NRG Access Systems SRL",
@@ -133,9 +137,8 @@ export async function generateCertifiedLucrariOfferPdf(params: {
   }
 
   const blob = await generateOfferPdf(input)
-  const fileBase = safeFilePart(work.numarRaport || work.nrLucrare || params.lucrareId)
-  const filename = `oferta_dovada_${fileBase}_${params.action}.pdf`
-  const storagePath = `tichete/${params.lucrareId}/oferta-dovada/${Date.now()}_${filename}`
+  const filename = proofFileName(input, params.action)
+  const storagePath = `tichete/${params.lucrareId}/oferta-dovada/${Date.now()}_${safeFilePart(filename)}`
   const uploaded = await uploadCertifiedPdf({ blob, filename, storagePath })
   return buildCertifiedPdfRecord({
     action: params.action,
@@ -167,7 +170,7 @@ export async function generateCertifiedCrmOfferPdf(params: {
   const sourceVersion = offer.version != null ? String(offer.version) : ""
   const input: OfferPdfInput = {
     id: params.offerId,
-    numarRaport: String(opportunity.code || opportunity.internalCode || params.offerId),
+    numarRaport: String(opportunity.code || opportunity.internalCode || ""),
     offerNumber: Number(offer.version || 0) || undefined,
     client: String(opportunity.clientName || opportunity.title || ""),
     attentionTo: String(offer.recipientName || ""),
@@ -196,9 +199,8 @@ export async function generateCertifiedCrmOfferPdf(params: {
   }
 
   const blob = await generateOfferPdf(input)
-  const fileBase = safeFilePart(opportunity.code || params.offerId)
-  const filename = `crm_oferta_dovada_${fileBase}_v${sourceVersion || "1"}_${params.action}.pdf`
-  const storagePath = `crm/opportunities/${String(offer.opportunityId || params.opportunity.id || "unknown")}/offer-certified/${Date.now()}_${filename}`
+  const filename = proofFileName(input, params.action)
+  const storagePath = `crm/opportunities/${String(offer.opportunityId || params.opportunity.id || "unknown")}/offer-certified/${Date.now()}_${safeFilePart(filename)}`
   const uploaded = await uploadCertifiedPdf({ blob, filename, storagePath })
   return buildCertifiedPdfRecord({
     action: params.action,

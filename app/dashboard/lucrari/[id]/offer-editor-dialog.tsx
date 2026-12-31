@@ -20,13 +20,8 @@ import {
   sameContent,
   triggerBlobDownload,
 } from "@/lib/work-documents/shared"
-import {
-  buildOfferPdfInput,
-  buildOfferVersionPdfInput,
-  offerPdfAttachmentFileName,
-  offerPdfPreviewFileName,
-  offerPdfVersionFileName,
-} from "@/lib/work-documents/offer-pdf-input"
+import { buildOfferPdfInput, buildOfferVersionPdfInput } from "@/lib/work-documents/offer-pdf-input"
+import { savedVersionNumber, ticketNumber, versionOnScreen } from "@/lib/work-documents/document-number"
 import { loadWorkDocumentRecipient } from "@/lib/work-documents/recipient"
 import { buildOfferEmailContent, offerConditionsHtml } from "@/lib/work-documents/offer-email-content"
 import { validateTicketOfferForSend } from "@/lib/work-documents/ticket-offer-validation"
@@ -353,9 +348,11 @@ export function OfferEditorDialog({ lucrareId, open, onOpenChange, initialProduc
 
       const savedVersion = !editingNewVersion ? versions[versions.length - 1] : undefined
       const clientSnapshot = savedVersion ? savedVersion.clientSnapshot : await loadDocumentClientSnapshot(freshWork)
-      const { generateOfferPdf } = await import("@/lib/utils/offer-pdf")
+      const { generateOfferPdf, offerPdfFileName } = await import("@/lib/utils/offer-pdf")
+      const shown = versionOnScreen("offer", freshWork, savedOffer?.savedAt, needsSave || editingNewVersion)
       const input = buildOfferPdfInput({
         lucrareId,
+        offerNumber: shown.number,
         work: freshWork,
         clientSnapshot,
         fallbackWork: currentWork,
@@ -367,10 +364,7 @@ export function OfferEditorDialog({ lucrareId, open, onOpenChange, initialProduc
         preparedByFallback: userData?.displayName || userData?.email || undefined,
       })
       const blob = await generateOfferPdf(input)
-      triggerBlobDownload(
-        blob,
-        offerPdfPreviewFileName(freshWork, lucrareId),
-      )
+      triggerBlobDownload(blob, offerPdfFileName(input, shown.saved ? "" : "previzualizare"))
       toast({
         title: "Previzualizare descărcată",
         description: "Același PDF ca atașamentul din email la trimitere.",
@@ -400,7 +394,7 @@ export function OfferEditorDialog({ lucrareId, open, onOpenChange, initialProduc
       const freshWork = await getLucrareById(lucrareId)
       if (!freshWork) throw new Error("Nu s-au putut încărca datele tichetului.")
 
-      const { generateOfferPdf } = await import("@/lib/utils/offer-pdf")
+      const { generateOfferPdf, offerPdfFileName } = await import("@/lib/utils/offer-pdf")
       const versionNumber = index + 1
       const input = buildOfferVersionPdfInput({
         lucrareId,
@@ -411,7 +405,7 @@ export function OfferEditorDialog({ lucrareId, open, onOpenChange, initialProduc
         fallbackVatPercent: vatPercent,
       })
       const blob = await generateOfferPdf(input)
-      triggerBlobDownload(blob, offerPdfVersionFileName(freshWork, lucrareId, versionNumber))
+      triggerBlobDownload(blob, offerPdfFileName(input))
       toast({
         title: "Ofertă descărcată",
         description: `Versiunea ${versionNumber} a fost descărcată în format PDF.`,
@@ -590,9 +584,10 @@ export function OfferEditorDialog({ lucrareId, open, onOpenChange, initialProduc
       {
         const currentProducts = products || []
         if (currentProducts.length) {
-          const { generateOfferPdf } = await import("@/lib/utils/offer-pdf")
+          const { generateOfferPdf, offerPdfFileName } = await import("@/lib/utils/offer-pdf")
           const input = buildOfferPdfInput({
             lucrareId,
+            offerNumber: savedVersionNumber("offer", freshWork, lastVersion?.savedAt),
             work: freshWork,
             clientSnapshot,
             fallbackWork: currentWork,
@@ -607,7 +602,7 @@ export function OfferEditorDialog({ lucrareId, open, onOpenChange, initialProduc
           validateOfferEmailSize(emailAttachments, blob.size)
           const base64 = await blobToBase64(blob)
           attachmentData = [{ 
-            filename: offerPdfAttachmentFileName(currentWork || freshWork, lucrareId), 
+            filename: offerPdfFileName(input),
             content: base64, 
             encoding: 'base64', 
             contentType: 'application/pdf',
@@ -658,7 +653,7 @@ export function OfferEditorDialog({ lucrareId, open, onOpenChange, initialProduc
         utilizator: userData?.displayName || userData?.email || "Utilizator",
         utilizatorId: userData?.uid || "system",
         actiune: "Trimitere ofertă",
-        detalii: `Tichet: ${String(currentWork?.numarRaport || lucrareId)}; Către: ${recipient}; Versiune: ${String(currentSnapshot.savedAt)}`,
+        detalii: `Tichet: ${ticketNumber(freshWork) || lucrareId}; Către: ${recipient}; Versiune: ${String(currentSnapshot.savedAt)}`,
         tip: "Informație",
         categorie: "Email",
       })
@@ -672,7 +667,7 @@ export function OfferEditorDialog({ lucrareId, open, onOpenChange, initialProduc
         utilizator: userData?.displayName || userData?.email || "Utilizator",
         utilizatorId: userData?.uid || "system",
         actiune: "Trimitere ofertă eșuată",
-        detalii: `Tichet: ${String(currentWork?.numarRaport || lucrareId)}; Motiv: ${msg}`,
+        detalii: `Tichet: ${ticketNumber(currentWork) || lucrareId}; Motiv: ${msg}`,
         tip: "Eroare",
         categorie: "Email",
       })

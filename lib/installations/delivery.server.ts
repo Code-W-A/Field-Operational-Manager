@@ -54,8 +54,8 @@ export async function sendInstallationCompletion(
           completion.documentSnapshot.workNumber,
         ).subject,
         filename: documentFileName(
-          "Proces_verbal_instalare",
-          completion.documentSnapshot.workNumber || claim.workId,
+          "Proces verbal instalare",
+          completion.documentSnapshot.workNumber,
         ),
         pdf: new Uint8Array(doc.output("arraybuffer")),
       };

@@ -9,6 +9,7 @@ import { useFloatingDialog } from "@/components/ui/floating-dialog"
 import type { ProductItem } from "@/components/product-table-form"
 import { toast } from "@/hooks/use-toast"
 import { cn } from "@/lib/utils"
+import { versionLabel } from "@/lib/work-documents/document-number"
 import { sendsByVersion, type DocumentKind } from "@/lib/work-documents/document-sends"
 import { discountPercent } from "@/lib/work-documents/shared"
 import { OtherSends, SendsUnavailable, VersionSends, type DocumentSendsState } from "./document-sends"
@@ -148,7 +149,7 @@ export function DocumentEditorWindow({
             <SendsUnavailable from={sent} />
             <VersionHistory
               {...history}
-              savedBy={kind === "offer" ? "Salvată de" : "Salvat de"}
+              kind={kind}
               renderSends={(index) => <VersionSends kind={kind} from={sent} sends={byVersion[index]} />}
               onRestore={(index) => { if (mayLoseChanges()) history.onRestore(index) }}
               busy={busy}
@@ -190,7 +191,7 @@ export function DocumentEditorWindow({
 }
 
 function VersionHistory({
-  savedBy,
+  kind,
   renderSends,
   versions,
   downloadingIndex,
@@ -200,7 +201,7 @@ function VersionHistory({
   rejectedAt,
   rejectionReason,
   busy,
-}: VersionHistoryProps & { savedBy: string; renderSends: (index: number) => ReactNode; busy: boolean }) {
+}: VersionHistoryProps & { kind: DocumentKind; renderSends: (index: number) => ReactNode; busy: boolean }) {
   const [viewIndex, setViewIndex] = useState<number | null>(null)
   const small = { size: "sm", className: "h-8 px-2.5 text-xs" } as const
 
@@ -223,7 +224,7 @@ function VersionHistory({
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="min-w-0">
-                <div className="font-medium">{new Date(version.savedAt).toLocaleString("ro-RO")}</div>
+                <div className="font-medium">{versionLabel(kind, index + 1)} · {new Date(version.savedAt).toLocaleString("ro-RO")}</div>
                 {accepted && (
                   <Badge variant="secondary" className="my-1 gap-1 bg-green-200 text-green-800">
                     <CheckCircle className="h-3.5 w-3.5" /> Ofertă acceptată
@@ -235,7 +236,7 @@ function VersionHistory({
                   </Badge>
                 )}
                 <div className="text-xs text-muted-foreground">
-                  {savedBy} {version.savedBy || "-"} • Total: {Number(version.total || 0).toFixed(2)} lei
+                  {kind === "offer" ? "Salvată de" : "Salvat de"} {version.savedBy || "-"} • Total: {Number(version.total || 0).toFixed(2)} lei
                 </div>
                 {renderSends(index)}
               </div>

@@ -2,6 +2,7 @@ import { requireRole, RequireRoleError } from "@/lib/auth/require-role"
 import { resolveOfferAttachments } from "@/lib/offer/email-attachments.server"
 import { OfferAttachmentError } from "@/lib/offer/email-attachments"
 import { withDocumentClientSnapshot } from "@/lib/work-documents/document-client-snapshot"
+import { savedVersionNumber, ticketNumber } from "@/lib/work-documents/document-number"
 import { NextResponse, type NextRequest } from "next/server"
 import { adminDb } from "@/lib/firebase/admin"
 import { logOfferEvent } from "@/lib/offer/offer-events.server"
@@ -99,7 +100,8 @@ export async function GET(req: NextRequest) {
       offerUrl: typeof data?.ofertaDocument?.url === "string" ? data.ofertaDocument.url : "",
       work: {
         id: workId,
-        numarRaport: String(data?.numarRaport || ""),
+        numarRaport: ticketNumber(data),
+        offerNumber: savedVersionNumber("offer", data, data.offerActionSnapshot?.savedAt || data.offerActionVersionSavedAt),
         client: String(data?.client || data?.clientInfo?.nume || ""),
         persoanaContact: String(data?.persoanaContact || ""),
         products: Array.isArray(data?.products) ? data.products : [],

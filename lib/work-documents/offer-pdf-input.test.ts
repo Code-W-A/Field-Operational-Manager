@@ -5,15 +5,13 @@ import {
   buildOfferPdfInput,
   buildOfferVersionPdfInput,
   inferOfferVersionAdjustmentPercent,
-  offerPdfAttachmentFileName,
-  offerPdfPreviewFileName,
-  offerPdfVersionFileName,
   resolveOfferPreparedBy,
 } from "@/lib/work-documents/offer-pdf-input"
 
 const sampleWork = {
-  numarRaport: "001542",
-  offerSendCount: 2,
+  nrLucrare: "#001542",
+  offerSendCount: 5,
+  offerVersions: [{ savedAt: "2026-07-18T07:01:41.000Z" }, { savedAt: "2026-07-20T07:31:20.000Z" }],
   client: "Client Test SRL",
   persoanaContact: "Ion Pop",
   echipament: "Ușă X",
@@ -28,7 +26,7 @@ const sampleWork = {
   },
 }
 
-test("buildOfferPdfInput maps products and offer number", () => {
+test("buildOfferPdfInput maps products, ticket number and saved version", () => {
   const input = buildOfferPdfInput({
     lucrareId: "abc123",
     work: sampleWork,
@@ -39,8 +37,8 @@ test("buildOfferPdfInput maps products and offer number", () => {
   })
 
   assert.equal(input.id, "abc123")
-  assert.equal(input.numarRaport, "001542")
-  assert.equal(input.offerNumber, 3)
+  assert.equal(input.numarRaport, "#001542")
+  assert.equal(input.offerNumber, 2)
   assert.equal(input.products.length, 1)
   assert.equal(input.products[0].name, "Motor")
   assert.equal(input.products[0].quantity, 2)
@@ -77,7 +75,7 @@ test("buildOfferPdfInput prefers saved offer author and keeps dispatcher as lega
   })
   assert.equal(input.preparedBy, "Autor Ofertă")
   assert.equal(input.preparedAt, "03.03.2026")
-  assert.equal(input.numarRaport, "99")
+  assert.equal(input.numarRaport, "#99")
 
   assert.equal(resolveOfferPreparedBy({ work: {}, fallbackWork: { preluatDe: "Fallback Dispecer" } }), "Fallback Dispecer")
 })
@@ -101,14 +99,6 @@ test("buildOfferPdfInput maps beneficiar from clientInfo", () => {
   })
   assert.equal(input.beneficiar?.name, "Client Test SRL")
   assert.equal(input.beneficiar?.cui, "RO123")
-})
-
-test("offer PDF file names", () => {
-  const work = { numarRaport: "001542", id: "id1" }
-  assert.equal(offerPdfAttachmentFileName(work, "id1"), "oferta_001542.pdf")
-  assert.equal(offerPdfPreviewFileName(work, "id1"), "oferta_001542_previzualizare.pdf")
-  assert.equal(offerPdfAttachmentFileName({}, "fallback-id"), "oferta_fallback-id.pdf")
-  assert.equal(offerPdfVersionFileName(work, "id1", 2), "oferta_001542_versiunea_2.pdf")
 })
 
 test("buildOfferVersionPdfInput preserves a new version snapshot", () => {

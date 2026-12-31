@@ -11,8 +11,9 @@ import { ClientInfoField } from "@/components/offer/client-info-field"
 import { Check, X, AlertCircle } from "lucide-react"
 import { doc, getDoc, updateDoc } from "firebase/firestore"
 import { db } from "@/lib/firebase/config"
-import { generateOfferPdf } from "@/lib/utils/offer-pdf"
+import { generateOfferPdf, offerPdfFileName, type OfferPdfInput } from "@/lib/utils/offer-pdf"
 import { uploadFile } from "@/lib/firebase/storage"
+import { savedVersionNumber, ticketNumber } from "@/lib/work-documents/document-number"
 import { resolveOfferPreparedBy } from "@/lib/work-documents/offer-pdf-input"
 
 export default function OfferActionPage() {
@@ -144,9 +145,10 @@ export default function OfferActionPage() {
       throw new Error("Oferta nu poate fi generată deoarece nu există produse în tichet.")
     }
 
-    const blob = await generateOfferPdf({
+    const input: OfferPdfInput = {
       id: String(id),
-      numarRaport: String(work?.numarRaport || ""),
+      numarRaport: ticketNumber(work),
+      offerNumber: work?.offerNumber,
       client: work?.client || "",
       attentionTo: work?.persoanaContact || "",
       fromCompany: "NRG Access Systems SRL",
@@ -171,9 +173,9 @@ export default function OfferActionPage() {
         reg: String(work?.clientInfo?.rc || ""),
         address: String(work?.clientInfo?.adresa || ""),
       },
-    })
+    }
 
-    return { blob, fileName: `oferta_${id}.pdf` }
+    return { blob: await generateOfferPdf(input), fileName: offerPdfFileName(input) }
   }
 
   const handleDownloadOffer = async () => {
@@ -504,8 +506,6 @@ export default function OfferActionPage() {
 
       try {
         const ref = doc(db, "lucrari", id)
-        const snap = await getDoc(ref)
-        const data: any = snap.exists() ? snap.data() : null
         const freshSnap = await getDoc(ref)
         const fresh = freshSnap.exists() ? (freshSnap.data() as any) : null
         if (fresh) {
@@ -517,10 +517,10 @@ export default function OfferActionPage() {
           if (finalAction === "accept" && !ofertaUrl) {
             const products = Array.isArray(fresh?.products) ? fresh.products : []
             if (products.length) {
-              const blob = await generateOfferPdf({
+              const input: OfferPdfInput = {
                 id: String(id),
-                numarRaport: String(data?.numarRaport || ""),
-                offerNumber: Number((fresh as any)?.offerSendCount || 0) + 1,
+                numarRaport: ticketNumber(fresh),
+                offerNumber: savedVersionNumber("offer", fresh, fresh.offerActionSnapshot?.savedAt || fresh.offerActionVersionSavedAt),
                 client: fresh?.client || "",
                 attentionTo: fresh?.persoanaContact || "",
                 fromCompany: "NRG Access Systems SRL",
@@ -563,11 +563,9 @@ export default function OfferActionPage() {
                   reg: String((fresh as any)?.clientInfo?.rc || ""),
                   address: String((fresh as any)?.clientInfo?.adresa || ""),
                 },
-              })
-              const fileName = `oferta_${id}.pdf`
-              const file = new File([blob], fileName, { type: "application/pdf" })
-              const path = `tichete/${id}/oferta/${fileName}`
-              const uploaded = await uploadFile(file, path)
+              }
+              const file = new File([await generateOfferPdf(input)], offerPdfFileName(input), { type: "application/pdf" })
+              const uploaded = await uploadFile(file, `tichete/${id}/oferta/oferta_${id}.pdf`)
               ofertaUrl = uploaded.url
               setOfferUrl(uploaded.url)
               await updateDoc(ref, {

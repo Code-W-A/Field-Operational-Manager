@@ -95,20 +95,20 @@ test("a report finalized on the phone is sent, attached and downloaded under its
     };
     assert.deepEqual(await finalize({ tipLucrare: "Intervenție", nrLucrare: "#002638", numarRaport: "#002638" }), {
       subject: "Raport Interventie #002638 - Client - 28.12.2026",
-      files: ["Raport_Interventie_002638.pdf"],
+      files: ["Raport #002638.pdf"],
     });
-    assert.equal(await downloaded(`workId=${id}`), 'attachment; filename="Raport_Interventie_002638.pdf"');
+    assert.equal(await downloaded(`workId=${id}`), 'attachment; filename="Raport #002638.pdf"');
     assert.deepEqual(await finalize({ tipLucrare: "Revizie", nrLucrare: "#002639", numarRaport: "#002639" }), {
       subject: "Raport Interventie #002639 - Client - 28.12.2026",
-      files: ["Raport_Interventie_002639.pdf", "Fise_Operatiuni_002639.pdf"],
+      files: ["Raport #002639.pdf", "Fise operatiuni #002639.pdf"],
     });
     await db.doc(`lucrari/${id}/revisions/e1`).set({ equipmentId: "e1", equipmentName: "Ușă", sections: [] });
-    assert.equal(await downloaded(`workId=${id}&revision=e1`), 'attachment; filename="Fisa_revizie_002639.pdf"');
-    assert.equal(await downloaded(`workId=${id}&revision=all`), 'attachment; filename="Fise_Operatiuni_002639.pdf"');
+    assert.equal(await downloaded(`workId=${id}&revision=e1`), 'attachment; filename="Fisa revizie #002639.pdf"');
+    assert.equal(await downloaded(`workId=${id}&revision=all`), 'attachment; filename="Fise operatiuni #002639.pdf"');
     // Older tickets may hold only the report's number.
     assert.deepEqual(await finalize({ tipLucrare: "Intervenție", numarRaport: "#000412" }), {
       subject: "Raport Interventie #000412 - Client - 28.12.2026",
-      files: ["Raport_Interventie_000412.pdf"],
+      files: ["Raport #000412.pdf"],
     });
   } finally {
     await db.terminate();

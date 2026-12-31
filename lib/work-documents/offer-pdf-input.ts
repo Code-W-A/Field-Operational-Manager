@@ -1,5 +1,6 @@
 import type { OfferPdfInput } from "@/lib/utils/offer-pdf"
 import { formatPreparedDate } from "@/lib/work-documents/shared"
+import { savedVersionNumber, ticketNumber } from "./document-number"
 import { withDocumentClientSnapshot, type DocumentClientSnapshot } from "./document-client-snapshot"
 
 export type OfferPdfProductRow = {
@@ -60,10 +61,8 @@ export function buildOfferPdfInput(params: {
 
   return {
     id: String(params.lucrareId),
-    numarRaport: String(work?.numarRaport || fallback?.numarRaport || ""),
-    offerNumber: typeof params.offerNumber === "number"
-      ? params.offerNumber
-      : Number(work?.offerSendCount || 0) + 1,
+    numarRaport: ticketNumber(work) || ticketNumber(fallback),
+    offerNumber: params.offerNumber ?? savedVersionNumber("offer", work),
     client: work?.client || "",
     attentionTo: work?.persoanaContact || "",
     fromCompany: "NRG Access Systems SRL",
@@ -142,20 +141,4 @@ export function buildOfferVersionPdfInput(params: {
     preparedByOverride: version.savedBy,
     preparedAtDate: version.savedAt,
   })
-}
-
-export function offerPdfAttachmentFileName(work: { numarRaport?: string; id?: string }, lucrareId: string): string {
-  return `oferta_${String(work?.numarRaport || work?.id || lucrareId)}.pdf`
-}
-
-export function offerPdfPreviewFileName(work: { numarRaport?: string; id?: string }, lucrareId: string): string {
-  return `oferta_${String(work?.numarRaport || work?.id || lucrareId)}_previzualizare.pdf`
-}
-
-export function offerPdfVersionFileName(
-  work: { numarRaport?: string; id?: string },
-  lucrareId: string,
-  versionNumber: number,
-): string {
-  return `oferta_${String(work?.numarRaport || work?.id || lucrareId)}_versiunea_${versionNumber}.pdf`
 }

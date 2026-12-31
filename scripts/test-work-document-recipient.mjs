@@ -30,6 +30,7 @@ const mocks = {
   '@/hooks/use-settings': `const items = []; export const useTargetList = () => ({ items }); export const useTargetValue = () => ({ value: 1 });`,
   '@/lib/settings/offer-vat': `export const DEFAULT_OFFER_VAT_PERCENT = 21; export const getDefaultOfferVatPercent = async () => 21;`,
   '@/lib/utils/offer-pdf': `
+    export { devizPdfFileName, offerPdfFileName } from ${JSON.stringify(path.join(root, 'lib/utils/offer-pdf.ts'))};
     export const generateOfferPdf = async (input) => {
       window.fixture.generatedInputs.push(structuredClone(input));
       if (window.fixture.pdfFailure) throw new Error('generator failed');
@@ -37,7 +38,6 @@ const mocks = {
       return new Blob(['pdf'], { type: 'application/pdf' });
     };
     export const generateDevizPdf = generateOfferPdf;
-    export const devizPdfFileName = () => "deviz.pdf";
   `,
 }
 const result = await build({
@@ -66,7 +66,7 @@ const result = await build({
   tsconfig: path.join(root, 'tsconfig.json'), define: { 'process.env.NODE_ENV': '"test"' },
   plugins: [{ name: 'external-services', setup(builder) {
     builder.onResolve({ filter: /.*/ }, args => mocks[args.path] ? { path: args.path, namespace: 'mock' } : undefined)
-    builder.onLoad({ filter: /.*/, namespace: 'mock' }, args => ({ contents: mocks[args.path], loader: 'js' }))
+    builder.onLoad({ filter: /.*/, namespace: 'mock' }, args => ({ contents: mocks[args.path], loader: 'js', resolveDir: root }))
   } }],
 })
 const bundle = result.outputFiles[0].text
@@ -80,6 +80,8 @@ if (process.argv.includes('--serve')) {
   console.log(url)
 } else {
   const browser = await chromium.launch({ headless: true, channel: process.env.PLAYWRIGHT_CHANNEL || undefined })
+  // Reading which versions left by e-mail, at every opening, is not a send.
+  const answerSends = page => page.route('**/document-sends?*', route => route.fulfill({ json: { complete: true, sends: [] } }))
   try {
     let count = 0
     for (const kind of ['offer', 'deviz']) {
@@ -91,6 +93,7 @@ if (process.argv.includes('--serve')) {
           requests.push({ url: new URL(request.url()).pathname, body: request.postDataJSON() })
           await route.fulfill({ json: { success: true, acceptUrl: 'https://example.test/accept', rejectUrl: 'https://example.test/reject' } })
         })
+        await answerSends(page)
         await page.goto(`${url}/?kind=${kind}`)
         await page.getByText('suport@marf.ro', { exact: true }).waitFor()
         await page.evaluate(scenario => {
@@ -171,6 +174,7 @@ if (process.argv.includes('--serve')) {
         calls.push(new URL(route.request().url()).pathname)
         await route.fulfill({ json: { success: true } })
       })
+      await answerSends(page)
       await page.goto(`${url}/?kind=offer`)
       await page.getByText('suport@marf.ro', { exact: true }).waitFor()
       const send = page.getByRole('button', { name: 'Trimite ofertă', exact: true })
@@ -211,13 +215,14 @@ if (process.argv.includes('--serve')) {
       apiRequests.push(new URL(route.request().url()).pathname)
       await route.fulfill({ json: { success: true } })
     })
+    await answerSends(downloadPage)
     await downloadPage.goto(`${url}/?kind=offer`)
     await downloadPage.evaluate(() => { window.fixture.pdfDelay = 150 })
     const versionDownload = downloadPage.waitForEvent('download')
     await downloadPage.getByRole('button', { name: 'Descarcă', exact: true }).click()
     await downloadPage.getByRole('button', { name: 'Se descarcă...', exact: true }).waitFor()
     const download = await versionDownload
-    assert.equal(download.suggestedFilename(), 'oferta_001_versiunea_1.pdf')
+    assert.equal(download.suggestedFilename(), 'Oferta #001-OF1.pdf')
     await downloadPage.waitForFunction(() => window.fixture.toasts.some(t => t.title === 'Ofertă descărcată'))
     const downloadState = await downloadPage.evaluate(() => window.fixture)
     assert.equal(downloadState.generatedInputs.at(-1).products[0].name, 'Historical service')

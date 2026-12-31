@@ -1,12 +1,15 @@
-type TicketDocument =
-  | "Raport_Interventie" | "Fise_Operatiuni" | "Fisa_revizie"
-  | "Fisa_montaj" | "Proces_verbal_instalare" | "Document"
+type NamedDocument =
+  | "Raport" | "Oferta" | "Deviz" | "Fise operatiuni" | "Fisa revizie"
+  | "Fisa montaj" | "Proces verbal instalare" | "Document"
+
+// Also part of an HTTP header and of a path on the phone: only what is safe in both.
+const clean = (part: unknown) => String(part ?? "").replace(/[^\p{L}\p{N}_. -]/gu, "").replace(/\s+/g, " ").trim()
 
 /**
- * The name of a document attached to an e-mail or downloaded on the phone. People find it by the ticket's number, and
- * it is the same whether the report leaves from the phone or from the site («Raport_Interventie_002638.pdf»).
+ * The name of a document, downloaded or attached to an e-mail: «Raport #002638.pdf», «Oferta #002638-OF1.pdf». People
+ * find it by the number printed on it, so it is the same wherever the document leaves from.
  */
-export function documentFileName(document: TicketDocument, ...parts: unknown[]): string {
-  const cleaned = parts.map((part) => String(part ?? "").replace(/[^\w-]/g, "")).filter(Boolean)
-  return `${[document, ...cleaned].join("_")}.pdf`
+export function documentFileName(document: NamedDocument, number: unknown, ...details: unknown[]): string {
+  const id = clean(number)
+  return `${[document, id && `#${id}`, ...details.map(clean)].filter(Boolean).join(" ")}.pdf`
 }

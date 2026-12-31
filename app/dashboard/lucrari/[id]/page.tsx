@@ -32,6 +32,8 @@ import { Label } from "@/components/ui/label"
 import { OfferEditorDialog } from "./offer-editor-dialog"
 import { DevizEditorDialog } from "./deviz-editor-dialog"
 import { OtherSends, SendsUnavailable, VersionSends, useDocumentSends } from "./document-sends"
+import { documentFileName } from "@/lib/work-documents/document-file-name"
+import { ticketNumber, versionLabel } from "@/lib/work-documents/document-number"
 import { sendsByVersion } from "@/lib/work-documents/document-sends"
 import { useTicketTexts } from "./use-ticket-texts"
 import { DownloadHistory } from "@/components/download-history"
@@ -1165,16 +1167,15 @@ export default function LucrarePage({ params }: { params: Promise<{ id: string }
   const handleReportPdfDownload = useCallback(
     (blob: Blob) => {
       const url = URL.createObjectURL(blob)
-      const fileName = `Raport_${lucrare?.nrLucrare || lucrare?.numarRaport || lucrare?.id || "tichet"}.pdf`
       const a = document.createElement("a")
       a.href = url
-      a.download = fileName
+      a.download = documentFileName("Raport", ticketNumber(lucrare))
       document.body.appendChild(a)
       a.click()
       document.body.removeChild(a)
       setTimeout(() => URL.revokeObjectURL(url), 5000)
     },
-    [lucrare?.id, lucrare?.nrLucrare, lucrare?.numarRaport],
+    [lucrare?.nrLucrare, lucrare?.numarRaport],
   )
 
   /** Descarcă raportul generat — același mecanism ca butonul din secțiunea „Documente PDF”. */
@@ -1748,14 +1749,14 @@ export default function LucrarePage({ params }: { params: Promise<{ id: string }
   }
 
   const getRevisionSheetNumberLabel = useCallback((equipmentId: string): string => {
-    const rawBase = String(lucrare?.nrLucrare || lucrare?.numarRaport || lucrare?.id || "")
+    const rawBase = ticketNumber(lucrare)
       .replace(/^#\s*/, "")
       .trim()
     const baseNumber = /^\d+$/.test(rawBase) ? rawBase.padStart(6, "0") : (rawBase || "000000")
     const idx = revizieEquipmentIds.findIndex((id: string) => String(id) === String(equipmentId))
     const n = idx >= 0 ? idx + 1 : 1
     return `${baseNumber} - ${n}`
-  }, [lucrare?.nrLucrare, lucrare?.numarRaport, lucrare?.id, revizieEquipmentIds])
+  }, [lucrare?.nrLucrare, lucrare?.numarRaport, revizieEquipmentIds])
 
   // --- UTILITARE DESCĂRCĂRI CLIENT ---
   const handleClientDownloadReport = useCallback(() => {
@@ -1774,10 +1775,7 @@ export default function LucrarePage({ params }: { params: Promise<{ id: string }
         const url = URL.createObjectURL(blob)
         const a = document.createElement("a")
         a.href = url
-        const finalLabel = headerOverride || equipmentLabel || equipmentId || "Echipament"
-        const safeLabel = finalLabel.replace(/[\\/:*?"<>|]+/g, "").trim().replace(/\s+/g, "_")
-        const safeSheetNumber = sheetNumberLabel.replace(/[\\/:*?"<>|]+/g, "").trim()
-        a.download = `Fisa_Operatiuni_${safeLabel}_${safeSheetNumber}.pdf`
+        a.download = documentFileName("Fisa revizie", sheetNumberLabel.replace(" - ", "-"), headerOverride || equipmentLabel)
         document.body.appendChild(a)
         a.click()
         a.remove()
@@ -2930,11 +2928,8 @@ export default function LucrarePage({ params }: { params: Promise<{ id: string }
                                         const url = URL.createObjectURL(blob)
                                         const a = document.createElement("a")
                                         a.href = url
-                                        // Construim numele fișierului pe baza selecției (headerOverride) sau fallback
-                                        const fileLabel = eq?.denumire || eq?.nume || eq?.name || revItem?.equipmentName || "Fisa_revizie"
-                                        const safeLabel = String(fileLabel).replace(/[\\/:*?"<>|]+/g, "").trim().replace(/\s+/g, "_")
-                                        const safeSheetNumber = sheetNumberLabel.replace(/[\\/:*?"<>|]+/g, "").trim()
-                                        a.download = `Fisa_Operatiuni_${safeLabel}_${safeSheetNumber}.pdf`
+                                        const fileLabel = eq?.denumire || eq?.nume || eq?.name || revItem?.equipmentName
+                                        a.download = documentFileName("Fisa revizie", sheetNumberLabel.replace(" - ", "-"), fileLabel)
                                         document.body.appendChild(a)
                                         a.click()
                                         a.remove()
@@ -4103,7 +4098,9 @@ export default function LucrarePage({ params }: { params: Promise<{ id: string }
                             <div key={`${savedAtStr || "no-date"}-${index}`} className="p-2 text-sm">
                               <div className="flex items-start justify-between gap-2">
                                 <div className="flex flex-wrap items-center gap-2">
-                                  <span className="font-medium">{formatOfferHistoryDate(version?.savedAt)}</span>
+                                  <span className="font-medium">
+                                    {versionLabel("offer", offerVersionsRaw.indexOf(version) + 1)} · {formatOfferHistoryDate(version?.savedAt)}
+                                  </span>
                                   <span className="text-xs text-muted-foreground">
                                     Salvată de {version?.savedBy || "Necunoscut"} • Total: {Number(version?.total || 0).toFixed(2)} lei
                                   </span>

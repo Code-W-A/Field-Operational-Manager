@@ -1,5 +1,6 @@
 import { auth } from "@/lib/firebase/config";
 import type { InstallationDocument } from "@/types/installation";
+import { documentFileName } from "@/lib/work-documents/document-file-name";
 import { renderInstallationPdf } from "./installation-render";
 export { renderInstallationPdf } from "./installation-render";
 
@@ -36,5 +37,7 @@ export async function downloadInstallationPdf(
     },
     { logoDataUrl },
   );
-  doc.save(`${sheetId ? "Fisa_montaj" : "Proces_verbal_instalare"}_${(sheetId || workId).replace(/[^a-zA-Z0-9_-]/g, "")}.pdf`);
+  doc.save(sheetId
+    ? documentFileName("Fisa montaj", snapshot.workNumber, snapshot.workDate)
+    : documentFileName("Proces verbal instalare", snapshot.workNumber));
 }

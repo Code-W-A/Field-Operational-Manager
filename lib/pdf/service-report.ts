@@ -462,14 +462,6 @@ export async function renderServiceReport(
     const productsBarHeight = 7;
     doc.setFillColor(sectionBarBg[0], sectionBarBg[1], sectionBarBg[2]);
     doc.rect(M, currentY, W, productsBarHeight, "F");
-    // Linie de delimitare neagră la baza secțiunii
-    doc.setDrawColor(0, 0, 0).setLineWidth(0.4);
-    doc.line(
-      M,
-      currentY + productsBarHeight,
-      M + W,
-      currentY + productsBarHeight,
-    );
 
     doc
       .setFontSize(10)
@@ -481,13 +473,13 @@ export async function renderServiceReport(
       )
       .text("Servicii si piese", M + 2, currentY + 5);
 
-    currentY += productsBarHeight;
-    // Linie groasă deasupra tabelului (ca în imagine)
-    doc.setDrawColor(0, 0, 0).setLineWidth(0.6);
-    doc.line(M, currentY, M + W, currentY);
-    currentY += 2;
+    currentY += productsBarHeight + 2;
 
-    // Design tabel similar cu cel de la ofertă
+    // Același tabel ca în deviz (offer-pdf.ts): antet albastru, linii gri subțiri
+    const drawTableLine = () => {
+      doc.setDrawColor(209, 213, 219).setLineWidth(0.2);
+      doc.line(M, currentY, M + W, currentY);
+    };
     const headers = [
       "Servicii/Piese",
       "Cantitate",
@@ -500,9 +492,8 @@ export async function renderServiceReport(
       colPos.push(colPos[i] + colWidths[i]);
 
     const drawTableHeader = () => {
-      // Header coloane – text negru, fără fundal, aliniere ca în imagine
-      doc.setTextColor(0, 0, 0);
-      doc.setFont("NotoSans", "bold").setFontSize(11);
+      doc.setTextColor(titleBarColor[0], titleBarColor[1], titleBarColor[2]);
+      doc.setFont("NotoSans", "bold").setFontSize(10);
 
       headers.forEach((h, i) => {
         if (i === 0) {
@@ -517,8 +508,7 @@ export async function renderServiceReport(
       });
 
       currentY += 7;
-      // Nu desenăm o linie imediat după header; prima linie va fi după primul rând
-      doc.setTextColor(0); // reset la negru pentru body
+      drawTableLine();
     };
 
     drawTableHeader();
@@ -528,6 +518,7 @@ export async function renderServiceReport(
         product.name && String(product.name).trim().length > 0
           ? product.name
           : "—";
+      doc.setFont("NotoSans", "normal").setFontSize(9);
       const nameLines = doc.splitTextToSize(
         normalize(nameText),
         colWidths[0] - 2,
@@ -536,7 +527,7 @@ export async function renderServiceReport(
 
       checkPageBreak(rowHeight);
 
-      doc.setFont("NotoSans", "normal").setFontSize(10).setTextColor(0, 0, 0);
+      doc.setFont("NotoSans", "normal").setFontSize(9).setTextColor(0, 0, 0);
 
       // Denumire
       nameLines.forEach((l: string, li: number) =>
@@ -569,55 +560,42 @@ export async function renderServiceReport(
       );
 
       currentY += rowHeight;
-
-      // Linie separator între rânduri – negru, bine definit
-      doc.setDrawColor(0, 0, 0).setLineWidth(0.4);
-      doc.line(M, currentY, M + W, currentY);
+      drawTableLine();
     });
 
-    // TOTALS cu fundal albastru deschis (ca la ofertă)
+    // Banda cu totaluri, ca în deviz, fără „Ajustare”: raportul nu are discount
     currentY += 6;
 
     const subtotal = normalizedProducts.reduce(
       (s: number, p: any) => s + (p.quantity || 0) * (p.price || 0),
       0,
     );
-    const total = subtotal; // fără discount
+    const bandHeight = 13;
+    const valueX = M + W - 5;
+    const labelX = M + W - 25;
 
-    const rowHeight = 5;
-    const verticalPad = 1;
-    const bandHeight = rowHeight * 2 + verticalPad * 2; // doar 2 rânduri (Subtotal + Total)
+    checkPageBreak(bandHeight + 4);
 
-    checkPageBreak(bandHeight + 5);
-
-    // Draw blue band (ca la ofertă)
-    doc.setFillColor(220, 227, 240); // very light blue tint
+    doc.setFillColor(220, 227, 240);
     doc.rect(M, currentY, W, bandHeight, "F");
 
-    // Start text with top padding
-    currentY += verticalPad + 3;
-
-    const valueX = M + W - 5; // values aligned at right edge
-    const labelColonX = M + W - 45; // position for colons
-
-    // Subtotal
-    doc.setTextColor(0, 0, 0).setFont("NotoSans", "normal").setFontSize(10);
-    doc.text("Subtotal:", labelColonX, currentY, { align: "right" });
-    doc.text(`${subtotal.toLocaleString("ro-RO")}`, valueX, currentY, {
+    currentY += 4;
+    doc.setTextColor(0, 0, 0).setFont("NotoSans", "normal").setFontSize(9);
+    doc.text("Subtotal:", labelX, currentY, { align: "right" });
+    doc.text(subtotal.toLocaleString("ro-RO"), valueX, currentY, {
       align: "right",
     });
-    currentY += rowHeight;
 
-    // Total lei fara TVA (bold) - fără discount
-    doc.setFont("NotoSans", "bold").setFontSize(11);
-    doc.text("Total LEI fara TVA:", labelColonX, currentY, { align: "right" });
-    doc.text(`${total.toLocaleString("ro-RO")}`, valueX, currentY, {
+    currentY += 5;
+    doc.setFont("NotoSans", "bold").setFontSize(10);
+    doc.text("Total insumat LEI fara TVA:", labelX, currentY, {
       align: "right",
     });
-    currentY += rowHeight + verticalPad + 3;
+    doc.text(subtotal.toLocaleString("ro-RO"), valueX, currentY, {
+      align: "right",
+    });
 
-    doc.setTextColor(0, 0, 0);
-    currentY += 4; // Redus de la 8 la 4
+    currentY += 13;
   }
 
   // SECȚIUNE ATAȘAMENTE - fotografiile defectelor adăugate de tehnician

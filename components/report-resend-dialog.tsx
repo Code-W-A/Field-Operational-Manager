@@ -4,6 +4,8 @@ import { useEffect, useMemo, useRef, useState } from "react"
 import type { Lucrare } from "@/lib/firebase/firestore"
 import { auth } from "@/lib/firebase/config"
 import { canResendReport, validateResendEmails, type ReportRecipients } from "@/lib/work-documents/report-resend"
+import { documentFileName } from "@/lib/work-documents/document-file-name"
+import { ticketNumber } from "@/lib/work-documents/document-number"
 import { generateRevisionOperationsPDF } from "@/lib/pdf/revision-operations"
 import { ReportGenerator } from "@/components/report-generator"
 import { Button } from "@/components/ui/button"
@@ -62,15 +64,15 @@ export function ReportResendDialog({ work, onSent }: { work: Lucrare; onSent?: (
         pdfRequest.current = { resolve, reject }
         pdfButton.current.click()
       })
-      const workNumber = String(work.nrLucrare || work.numarRaport || work.id).replace(/[^a-zA-Z0-9_-]/g, "")
+      const number = ticketNumber(work)
       const form = new FormData()
       form.append("recipientMode", "report-resend")
       form.append("lucrareId", work.id)
       form.append("recipients", JSON.stringify(recipients))
-      form.append("pdfFile", new File([pdf], `Raport_Interventie_${workNumber}.pdf`, { type: "application/pdf" }))
+      form.append("pdfFile", new File([pdf], documentFileName("Raport", number), { type: "application/pdf" }))
       if (String(work.tipLucrare).toLowerCase() === "revizie") {
         const operations = await generateRevisionOperationsPDF(work.id)
-        form.append("opsPdfFile", new File([operations], `Fise_Operatiuni_${workNumber}.pdf`, { type: "application/pdf" }))
+        form.append("opsPdfFile", new File([operations], documentFileName("Fise operatiuni", number), { type: "application/pdf" }))
       }
       const token = await auth.currentUser?.getIdToken()
       const response = await fetch("/api/send-email", {

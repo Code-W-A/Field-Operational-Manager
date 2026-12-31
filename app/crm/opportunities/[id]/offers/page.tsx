@@ -30,7 +30,8 @@ import { isTerminalPipelineStageForOpportunityType } from "@/lib/crm/constants"
 import { formatDateTime } from "@/lib/crm/presenters"
 import { getDateValue } from "@/lib/crm/activity"
 import { crmStorageProvider } from "@/lib/crm/storage/provider"
-import { generateOfferPdf } from "@/lib/utils/offer-pdf"
+import { generateOfferPdf, offerPdfFileName, type OfferPdfInput } from "@/lib/utils/offer-pdf"
+import { issuedOfferVersion } from "@/lib/work-documents/document-number"
 import { cn } from "@/lib/utils"
 import { blobToBase64, buildPricingConditions, isValidEmail, normalizeEmail } from "@/lib/work-documents/shared"
 import { getCrmFileOpenUrl } from "@/lib/crm/file-preview"
@@ -419,10 +420,11 @@ export default function OpportunityOffersPage() {
     setIssuingOffer(true)
     try {
       const snapshot = buildSnapshot()
-      const blob = await generateOfferPdf({
+      const input: OfferPdfInput = {
         id: opportunity.id,
         numarRaport: opportunity.code,
-        offerNumber: Math.max(1, offers.length + 1),
+        // Read again: somebody else may have added an offer since the page was opened.
+        offerNumber: issuedOfferVersion(await listCrmOffers(opportunityId), editingDraftOfferId),
         client: clientName || opportunity.title,
         attentionTo: primaryRecipientName,
         fromCompany: "NRG Access Systems SRL",
@@ -450,11 +452,11 @@ export default function OpportunityOffersPage() {
           cui: crmClient?.cui,
           address: crmClient?.address || "",
         },
-      })
+      }
+      const blob = await generateOfferPdf(input)
 
       validateOfferEmailSize(emailAttachments, blob.size)
-      const pdfFilename = `crm_oferta_${opportunity.code || opportunity.id}.pdf`
-      const file = new File([blob], pdfFilename, { type: "application/pdf" })
+      const file = new File([blob], offerPdfFileName(input), { type: "application/pdf" })
       const uploaded = await crmStorageProvider.uploadOpportunityFile({
         opportunityId,
         file,
@@ -931,7 +933,7 @@ export default function OpportunityOffersPage() {
                               title="PDF dovadă"
                               onClick={isTechnician ? (event) => {
                                 event.preventDefault()
-                                void downloadTechnicianCrmFile("certified", offer.id, `dovada_v${offer.version}.pdf`).catch((error) => toast({ title: "Descărcarea a eșuat", description: error.message, variant: "destructive" }))
+                                void downloadTechnicianCrmFile("certified", offer.id, offer.responseCertifiedPdf?.filename || `dovada_v${offer.version}.pdf`).catch((error) => toast({ title: "Descărcarea a eșuat", description: error.message, variant: "destructive" }))
                               } : undefined}
                             >
                               <FileCheck2 className="h-4 w-4" />

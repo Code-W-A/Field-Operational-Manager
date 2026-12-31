@@ -36,7 +36,7 @@ function harness(mode: MailTransportPolicy["mode"] = "sink") {
   const mail: InstallationEmail = {
     recipients: ["beneficiar@example.invalid"],
     subject: "Proces-verbal de instalare — #000100",
-    filename: "Proces_verbal_instalare_terminal.pdf",
+    filename: "Proces verbal instalare #000100.pdf",
     pdf: new TextEncoder().encode("%PDF-1.7\nfixture"),
   };
   const dependencies = {
