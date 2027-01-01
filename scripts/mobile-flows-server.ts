@@ -20,6 +20,7 @@ import { installationService } from "@/lib/installations/service";
 import { InstallationError } from "@/lib/installations/validation";
 import { mobileAccessService, MobileAccessError } from "@/lib/mobile/access";
 import { attendanceReceipt } from "@/lib/technician/command-receipt";
+import { parseLeftoverBody, storeLeftover } from "@/lib/mobile/leftovers";
 import {
   FOM_CONTRACT_VERSION,
   DomainError,
@@ -110,7 +111,7 @@ async function upload(req: IncomingMessage, raw: Buffer) {
   if (form.has("offlineStopCommand") || form.has("privateDraft") || form.has("directPhoto") || form.get("uploadMode") === "authorize")
     throw new TechnicianError("Mod de încărcare neacoperit de serverul de test.", 400);
   await access.requireAccess(a.uid, purpose !== "attendance-selfie" && purpose !== "medical");
-  const sizeLimit = ["photo", "installation"].includes(purpose) && file instanceof File ? fileSizeLimit(file.type) : LEGACY_FILE_BYTES;
+  const sizeLimit = ["photo", "installation", "leftover"].includes(purpose) && file instanceof File ? fileSizeLimit(file.type) : LEGACY_FILE_BYTES;
   if (
     !/^[\w-]{8,120}$/.test(fileId) ||
     !(file instanceof File) ||
@@ -131,10 +132,12 @@ async function upload(req: IncomingMessage, raw: Buffer) {
         ? bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255
         : bytes.subarray(0, 5).toString() === "%PDF-";
   if (!signatureOk) throw new TechnicianError("Conținutul fișierului nu corespunde formatului.");
-  if (!["photo", "installation"].includes(purpose)) throw new TechnicianError("Scop de fișier invalid.");
+  if (!["photo", "installation", "leftover"].includes(purpose)) throw new TechnicianError("Scop de fișier invalid.");
   if (!/^[\w-]{1,160}$/.test(workId) || file.type === "application/pdf") throw new TechnicianError("Fotografie invalidă.");
-  const w = await db.collection("lucrari").doc(workId).get();
-  if (!assigned(w.data() || {}, a) || w.data()?.raportDataLocked) throw new TechnicianError("Tichet inaccesibil.", 403);
+  if (purpose !== "leftover") {
+    const w = await db.collection("lucrari").doc(workId).get();
+    if (!assigned(w.data() || {}, a) || w.data()?.raportDataLocked) throw new TechnicianError("Tichet inaccesibil.", 403);
+  }
   const path = `mobile/${a.uid}/${workId}/${fileId}`,
     ref = db.collection("mobileFiles").doc(`${a.uid}_${fileId}`),
     digest = createHash("sha256").update(bytes).digest("hex"),
@@ -233,6 +236,14 @@ async function api(req: IncomingMessage, url: URL, raw: Buffer, log: Logged) {
     return { ...result, contractVersion: FOM_CONTRACT_VERSION };
   }
   if (url.pathname === "/api/mobile/files" && req.method === "POST") return upload(req, raw);
+  if (url.pathname === "/api/mobile/leftovers" && req.method === "POST") {
+    const a = await identity(req);
+    await access.requireAccess(a.uid);
+    const form = parseLeftoverBody(raw.toString("utf8"));
+    log.action = "leftover";
+    log.sub = form.key;
+    return { ok: true, stored: await storeLeftover(db, a, form) };
+  }
   if (url.pathname === "/api/mobile/support-reports" && req.method === "POST") {
     await identity(req);
     const id = randomUUID();

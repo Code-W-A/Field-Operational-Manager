@@ -53,6 +53,7 @@ import { getWorkStatusClass } from "@/lib/utils/status-classes"
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip"
 import { DocumentUpload } from "@/components/document-upload"
 import { ImageDefectViewer } from "@/components/image-defect-viewer"
+import { PhoneLeftovers } from "@/components/phone-leftovers"
 import { calculateWarranty, getWarrantyDisplayInfo } from "@/lib/utils/warranty-calculator"
 import { DashboardHeader } from "@/components/dashboard-header"
 import { DashboardShell } from "@/components/dashboard-shell"
@@ -1249,6 +1250,8 @@ export default function ArchivedWorkDetailPage({ params }: ArchivedWorkDetailPag
               </CardContent>
             </Card>
           )}
+
+          <PhoneLeftovers work={lucrare} role={userData?.role} />
 
           {/* Imagini defecte (doar vizualizare) */}
           {lucrare.imaginiDefecte && lucrare.imaginiDefecte.length > 0 && (

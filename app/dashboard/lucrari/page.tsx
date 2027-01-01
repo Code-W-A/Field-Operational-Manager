@@ -24,6 +24,7 @@ import { ro } from "date-fns/locale"
 import { FileText, Eye, Pencil, Trash2, Loader2, AlertCircle, Mail, Check, Info, RefreshCw } from "lucide-react"
 import { useMediaQuery } from "@/hooks/use-media-query"
 import { createTicketListDisplays, matchesTicketSearchText, ticketListDisplay } from "@/lib/work-documents/ticket-list-display"
+import { revisionEquipmentIds, revisionEquipmentNames } from "@/lib/work-documents/revision-equipment-names"
 import { createClientIndex } from "@/lib/client-work-links"
 import { ticketEditDraft } from "@/lib/work-documents/ticket-edit-draft"
 import { useWorkClients } from "@/hooks/use-work-clients"
@@ -149,7 +150,8 @@ export default function Lucrari() {
   const [editLucrareId, setEditLucrareId] = useState<string | null>(null)
   const [isReassignment, setIsReassignment] = useState(false)
   const [originalWorkOrderId, setOriginalWorkOrderId] = useState(null)
-  const [revEquipmentNames, setRevEquipmentNames] = useState<Record<string, string[]>>({})
+  // Started revision sheets by ticket, for the names of their equipment.
+  const [revisionSheets, setRevisionSheets] = useState<Record<string, any[]>>({})
   const [dataEmiterii, setDataEmiterii] = useState<Date | undefined>(new Date())
   
   // State pentru dialogul de motive reintervenție
@@ -481,75 +483,13 @@ export default function Lucrari() {
   const listDisplays = useMemo(() => createTicketListDisplays(filteredLucrari, listClients), [filteredLucrari, listClients])
   const getListDisplay = useCallback((work: any) => listDisplays.get(String(work.id)) || ticketListDisplay(work), [listDisplays])
 
-  const getRevisionEquipmentIds = useCallback((work: any): string[] => {
-    if (!work || String(work?.tipLucrare || "").toLowerCase() !== "revizie") return []
-
-    const toStr = (v: any) => String(v ?? "").trim()
-    const fromEquipmentIds = Array.isArray((work as any)?.equipmentIds)
-      ? (work as any).equipmentIds.map(toStr).filter(Boolean)
-      : []
-    if (fromEquipmentIds.length > 0) return Array.from(new Set(fromEquipmentIds))
-
-    const statusByEquipment = (work as any)?.revision?.equipmentStatus
-    if (statusByEquipment && typeof statusByEquipment === "object") {
-      const fromRevision = Object.keys(statusByEquipment).map(toStr).filter(Boolean)
-      if (fromRevision.length > 0) return Array.from(new Set(fromRevision))
-    }
-
-    return []
-  }, [])
-
-  const resolveRevisionEquipmentNamesFromClientInfo = useCallback((work: any, equipmentIds: string[]): string[] => {
-    if (!Array.isArray(equipmentIds) || equipmentIds.length === 0) return []
-
-    const toStr = (v: any) => String(v ?? "").trim()
-    const ci: any = (work as any)?.clientInfo
-    const locatii = Array.isArray(ci?.locatii) ? ci.locatii : []
-    const directEquipments = Array.isArray(ci?.echipamente) ? ci.echipamente : []
-    const allEquipments = [...locatii.flatMap((loc: any) => (Array.isArray(loc?.echipamente) ? loc.echipamente : [])), ...directEquipments]
-
-    if (allEquipments.length === 0) return []
-
-    const lookup = new Map<string, string>()
-    for (const eq of allEquipments) {
-      const id = toStr((eq as any)?.id)
-      const cod = toStr((eq as any)?.cod)
-      const name = toStr((eq as any)?.nume || (eq as any)?.name || (eq as any)?.model)
-      const fallback = name || cod || id
-      if (!fallback) continue
-      if (id) lookup.set(id, fallback)
-      if (cod) lookup.set(cod, fallback)
-    }
-
-    const resolved = equipmentIds.map((id) => lookup.get(id) || id).filter(Boolean)
-    return Array.from(new Set(resolved))
-  }, [])
-
-  const getRevisionEquipmentNames = useCallback((work: any): string[] => {
-    const ids = getRevisionEquipmentIds(work)
-    if (ids.length === 0) return []
-
-    const toStr = (v: any) => String(v ?? "").trim()
-    const workId = toStr((work as any)?.id || (work as any)?._id)
-    const namesFromRevisions = workId
-      ? ((revEquipmentNames[workId] || []).map(toStr).filter(Boolean))
-      : []
-    if (namesFromRevisions.length > 0) return Array.from(new Set(namesFromRevisions))
-
-    const namesFromClientInfo = resolveRevisionEquipmentNamesFromClientInfo(work, ids)
-    if (namesFromClientInfo.length > 0) return namesFromClientInfo
-
-    return ids
-  }, [getRevisionEquipmentIds, resolveRevisionEquipmentNamesFromClientInfo, revEquipmentNames])
+  const listClientIndex = useMemo(() => createClientIndex(listClients as any[]), [listClients])
 
   const getRevisionEquipmentInlineLabel = useCallback(
     (work: any, maxChars: number) => {
       if (!work || String(work?.tipLucrare || "").toLowerCase() !== "revizie") return "-"
 
-      const items = getRevisionEquipmentNames(work)
-      if (!items.length) return "-"
-
-      const cleanItems = items.map((x) => String(x || "").trim()).filter(Boolean)
+      const cleanItems = revisionEquipmentNames(work, listClientIndex.resolve(work), revisionSheets[work.id])
       if (!cleanItems.length) return "-"
 
       let out = ""
@@ -564,43 +504,21 @@ export default function Lucrari() {
 
       return out || "-"
     },
-    [getRevisionEquipmentNames],
+    [listClientIndex, revisionSheets],
   )
 
-  // Load equipment names for Revizie works (from revisions subcollection)
   useEffect(() => {
-    const loadNames = async () => {
-      try {
-        const worksToLoad = (filteredLucrari || [])
-          .filter((w: any) => w && w.tipLucrare === "Revizie" && Array.isArray(w.equipmentIds) && w.equipmentIds.length > 0)
-          .filter((w: any) => !revEquipmentNames[w.id || w._id || ""])
-        for (const w of worksToLoad) {
-          const workId = String(w.id || w._id || "")
-          if (!workId) continue
-          try {
-            const revCol = collection(db, "lucrari", workId, "revisions")
-            const snap = await getDocs(revCol)
-            const fromRevisions = snap.docs
-              .map((d) => {
-                const data: any = d.data()
-                return String(data?.equipmentName || data?.name || d.id || "").trim()
-              })
-              .filter(Boolean)
-            const ids = getRevisionEquipmentIds(w)
-            const fallbackNames = resolveRevisionEquipmentNamesFromClientInfo(w, ids)
-            const finalNames = fromRevisions.length > 0 ? fromRevisions : (fallbackNames.length > 0 ? fallbackNames : ids)
-            setRevEquipmentNames((prev) => ({ ...prev, [workId]: Array.from(new Set(finalNames)) }))
-          } catch (e) {
-            // fallback: derive names from clientInfo/equipmentIds
-            const ids = getRevisionEquipmentIds(w)
-            const names = resolveRevisionEquipmentNamesFromClientInfo(w, ids)
-            setRevEquipmentNames((prev) => ({ ...prev, [String(workId)]: names.length > 0 ? names : ids }))
-          }
-        }
-      } catch {}
+    const loadSheets = async () => {
+      const waiting = (filteredLucrari || []).filter((w: any) => w?.id && revisionEquipmentIds(w).length > 0 && !revisionSheets[w.id])
+      for (const { id } of waiting) {
+        // Without them the names come from the client, or the equipment is only counted.
+        const sheets = await getDocs(collection(db, "lucrari", String(id), "revisions"))
+          .then((snap) => snap.docs.map((d) => ({ ...d.data(), id: d.id })), () => [])
+        setRevisionSheets((held) => ({ ...held, [String(id)]: sheets }))
+      }
     }
-    loadNames()
-  }, [filteredLucrari, db, getRevisionEquipmentIds, resolveRevisionEquipmentNamesFromClientInfo])
+    void loadSheets()
+  }, [filteredLucrari, db])
 
   // Helper function to check if a work order is completed with report but not picked up
   const isCompletedWithReportNotPickedUp = useCallback(

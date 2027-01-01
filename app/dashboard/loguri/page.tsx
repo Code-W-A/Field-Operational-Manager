@@ -30,6 +30,7 @@ import { FilterButton } from "@/components/filter-button"
 import { FilterModal, type FilterOption } from "@/components/filter-modal"
 import { useTablePersistence } from "@/hooks/use-table-persistence"
 import { LogDetailsDialog } from "@/components/log-details-dialog"
+import { LogText } from "@/components/log-text"
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip"
 
 interface OfferErrorReport {
@@ -959,7 +960,7 @@ export default function Loguri() {
       accessorKey: "detalii",
       header: "Detalii",
       enableFiltering: true,
-      cell: ({ row }: any) => <div className="max-w-[300px]">{row.original.detalii}</div>,
+      cell: ({ row }: any) => <div className="max-w-[300px] break-words"><LogText text={row.original.detalii} /></div>,
     },
     {
       accessorKey: "tip",
@@ -1320,7 +1321,7 @@ export default function Loguri() {
                     <div>
                       <h3 className="font-medium">{log.actiune}</h3>
                       <p className="text-sm mt-1 text-muted-foreground line-clamp-2" title={log.detalii}>
-                        {log.detalii}
+                        <LogText text={log.detalii} />
                       </p>
                     </div>
 

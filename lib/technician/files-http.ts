@@ -103,7 +103,7 @@ export function fileHandlers(
           type: photo.contentType,
         });
       }
-      const sizeLimit = mobile && ["photo", "installation", "receipt"].includes(purpose) && file instanceof File
+      const sizeLimit = mobile && ["photo", "installation", "receipt", "leftover"].includes(purpose) && file instanceof File
         ? fileSizeLimit(file.type) : LEGACY_FILE_BYTES;
       if (
         !/^[\w-]{8,120}$/.test(fileId) ||
@@ -154,9 +154,12 @@ export function fileHandlers(
       } else if (!personal) {
         if (!/^[\w-]{1,160}$/.test(workId) || file.type === "application/pdf")
           throw new MobileError("Fotografie invalidă.");
-        const w = await adminDb.collection("lucrari").doc(workId).get();
-        if (!assigned(w.data() || {}, a) || w.data()?.raportDataLocked)
-          throw new MobileError("Tichet inaccesibil.", 403);
+        // Left on the phone when its ticket was withdrawn, finished or deleted: it goes to the office.
+        if (purpose !== "leftover") {
+          const w = await adminDb.collection("lucrari").doc(workId).get();
+          if (!assigned(w.data() || {}, a) || w.data()?.raportDataLocked)
+            throw new MobileError("Tichet inaccesibil.", 403);
+        }
       } else {
         if (purpose === "receipt" && (workId || file.type === "application/pdf"))
           throw new MobileError("Fotografia bonului trebuie să fie o imagine JPEG sau PNG.");
@@ -167,7 +170,7 @@ export function fileHandlers(
         if (emp.size !== 1) throw new MobileError("Asociere HR necesară.", 403);
       }
       if (
-        !["medical", "receipt", "photo", "installation", "attendance-selfie"].includes(
+        !["medical", "receipt", "photo", "installation", "attendance-selfie", ...(mobile ? ["leftover"] : [])].includes(
           purpose,
         )
       )

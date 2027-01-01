@@ -122,6 +122,7 @@ import { deleteField } from "firebase/firestore"
 import { generateRevisionOperationsPDF, generateRevisionEquipmentPDF } from "@/lib/pdf/revision-operations"
 import { useRevisionCardNotes } from "@/hooks/use-revision-card-notes"
 import { RevisionCardNotes } from "@/components/revision-card-notes"
+import { PhoneLeftovers } from "@/components/phone-leftovers"
 import { getTicketEmitent } from "@/lib/utils/ticket-emitent"
 
 const debugClient = (...args: any[]) => {
@@ -950,7 +951,7 @@ export default function LucrarePage({ params }: { params: Promise<{ id: string }
       await deleteLucrare(lucrare.id)
       toast({
         title: "Tichet șters",
-        description: "Tichet a fost ștears cu succes.",
+        description: "Tichetul a fost șters cu succes.",
       })
       router.push(exitHref)
     } catch (error) {
@@ -2039,6 +2040,7 @@ export default function LucrarePage({ params }: { params: Promise<{ id: string }
             managementDocuments={role === "admin" || role === "dispecer" ? documents : undefined}
             ticketDetails={
             <>
+              <PhoneLeftovers work={lucrare} role={role} className="mb-4" />
               <InstallationTicketDetails
                 work={lucrare}
                 display={clientDisplay}
@@ -3485,6 +3487,8 @@ export default function LucrarePage({ params }: { params: Promise<{ id: string }
                       </div>
                     </div>
                   )}
+
+                  <PhoneLeftovers work={lucrare} role={role} />
 
                 </div>
 

@@ -5,6 +5,7 @@ import { revisionReportSnapshot } from "./revision-report-snapshot";
 import { revisionStoppedTime } from "./revision-stopped-time";
 import { validateOfflineStop } from "@/lib/mobile/offline-stop";
 import { prepareOfflineWork } from "@/lib/mobile/offline-work";
+import { leftoverArrived, leftoverKey, withoutLeftovers } from "@/lib/mobile/leftovers";
 import { offlineDuration, romanianWorkDate, romanianWorkTime } from "@/packages/fom-domain";
 import { overdueConfigFromSettings } from "@/packages/fom-domain/ticket-dashboard";
 import {
@@ -217,7 +218,7 @@ export function technicianService(db: Firestore) {
       ...new Map(
         [...rows(legacy), ...rows(byUid)].map((w) => [w.id, w]),
       ).values(),
-    ].filter((w) => visibleWork(w, a));
+    ].filter((w) => visibleWork(w, a)).map(withoutLeftovers);
     works.forEach((w) => {
       const snap = [...legacy.docs, ...byUid.docs].find((d) => d.id === w.id);
       w.mobileVersion =
@@ -319,6 +320,10 @@ export function technicianService(db: Firestore) {
     }
     return serial(historyWork(work, await ticketPresentation(db, work, client)));
   }
+  async function clearLeftover(workId: string, uid: string, formKey: string) {
+    const arrived = leftoverArrived((await workRef(workId).get()).data() || {}, uid, formKey);
+    if (Object.keys(arrived).length) await workRef(workId).update(arrived);
+  }
   async function command(uid: string, c: Command, channel: "web" | "mobile" = "mobile") {
     try {
       assertCommand(c);
@@ -397,6 +402,9 @@ export function technicianService(db: Firestore) {
         result: receiptResult,
         createdAt: FieldValue.serverTimestamp(),
       });
+      // The command is done and has its receipt: this may only fail by itself.
+      const formKey = leftoverKey(c.action, c.entityId, p);
+      if (formKey) await clearLeftover(c.entityId, uid, formKey).catch(() => {});
       return result;
     }
     return db.runTransaction(async (tx) => {
@@ -793,8 +801,9 @@ export function technicianService(db: Firestore) {
           if (!unchanged) {
             if (remoteSignatureContentChanged(w, patch)) patch.remoteSignatureEpoch = Number(w.remoteSignatureEpoch || 0) + 1;
             offlineCommit?.();
+            const formKey = leftoverKey(c.action, c.entityId, c.payload);
             // Same incidental effects as updateLucrare; reading notifications is handled separately.
-            Object.assign(patch, {
+            Object.assign(patch, formKey ? leftoverArrived(w, uid, formKey) : {}, {
               updatedAt: now,
               notificationRead: false,
               notificationReadBy: [],
@@ -806,7 +815,7 @@ export function technicianService(db: Firestore) {
             id: snap.id,
             version,
             work: serial({
-              ...documentAfterPatch(w, patch),
+              ...withoutLeftovers(documentAfterPatch(w, patch)),
               mobileVersion: version,
               mobileFilledBy: filledBy,
             }),

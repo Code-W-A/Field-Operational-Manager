@@ -6,6 +6,7 @@ import { ScrollArea } from "@/components/ui/scroll-area"
 import { Separator } from "@/components/ui/separator"
 import Link from "next/link"
 import { ExternalLink } from "lucide-react"
+import { LogText } from "@/components/log-text"
 
 interface LogDetailsDialogProps {
   log: any
@@ -184,7 +185,7 @@ export function LogDetailsDialog({ log, isOpen, onClose }: LogDetailsDialogProps
             {/* Detalii */}
             <div>
               <span className="text-sm font-medium text-muted-foreground">Detalii:</span>
-              <p className="text-sm mt-1 whitespace-pre-wrap">{log.detalii || "—"}</p>
+              <p className="text-sm mt-1 whitespace-pre-wrap break-words"><LogText text={log.detalii || "—"} /></p>
             </div>
 
             {/* Context entitate */}

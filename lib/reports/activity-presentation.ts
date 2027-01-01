@@ -37,6 +37,7 @@ const FIELD_LABELS: Record<string, string> = {
   constatareLaLocatie: "Constatare la locație",
   defectReclamat: "Defect reclamat",
   cauzaPrincipalaDefect: "Cauza principală",
+  phoneLeftovers: "Completat pe telefon, neintrat în raport",
   echipament: "Echipament",
   echipamentCod: "Cod echipament",
   echipamentModel: "Model echipament",

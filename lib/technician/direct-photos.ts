@@ -52,10 +52,15 @@ export async function assertPhotoTarget(a: Actor, form: FormData) {
     return t;
   }
   if (
-    !["photo", "installation"].includes(t.purpose) ||
+    !["photo", "installation", "leftover"].includes(t.purpose) ||
     !/^[\w-]{1,160}$/.test(t.workId)
   )
     invalid();
+  if (t.purpose === "leftover") {
+    // Its ticket no longer takes it (withdrawn, finished, deleted): it goes to the office apart.
+    if (t.sheetId || t.equipmentId) invalid();
+    return t;
+  }
   const work = (await adminDb.doc(`lucrari/${t.workId}`).get()).data();
   if (!work || !assigned(work, a) || work.raportDataLocked)
     invalid("Tichet inaccesibil.", 403);
