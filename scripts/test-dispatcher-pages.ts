@@ -45,6 +45,8 @@ async function seed() {
 
 const slow = { timeout: 45_000 }
 const errors: string[] = [], asked: string[] = []
+// What is answered to the application's own questions.
+let accepted = false
 async function login(browser: Awaited<ReturnType<typeof chromium.launch>>) {
   const page = await (await browser.newContext({ viewport: { width: 1440, height: 950 }, baseURL: site })).newPage()
   await page.route((url) => !["127.0.0.1", "localhost"].includes(url.hostname), (route) => route.abort())
@@ -52,7 +54,7 @@ async function login(browser: Awaited<ReturnType<typeof chromium.launch>>) {
   await page.route("**/api/notifications/work-order", (route) => route.fulfill({ json: { success: true } }))
   page.on("pageerror", (error) => errors.push(String(error.message)))
   // Leaving a page with something unsaved is allowed; a question of the application is counted and refused.
-  page.on("dialog", (dialog) => { if (dialog.type() === "beforeunload") return dialog.accept(); asked.push(dialog.message()); return dialog.dismiss() })
+  page.on("dialog", (dialog) => { if (dialog.type() === "beforeunload") return dialog.accept(); asked.push(dialog.message()); return accepted ? dialog.accept() : dialog.dismiss() })
   await page.goto("/login")
   await page.fill("#email", "pages-admin@example.test"); await page.fill("#password", "parola123")
   await page.click("button[type=submit]"); await page.waitForURL(/dashboard/, slow)
@@ -83,7 +85,97 @@ const technician = async (page: Page) => {
 }
 const numbers = async () => [(await counter.get()).data()!.numarRaport, (await db.collection("lucrari").where("clientId", "==", "pages-client").get()).size]
 
+/** Tickets to be deleted: a revision with two sheets, an installation being worked on, a simple one. */
+async function ticketsToDelete() {
+  const revision = db.doc("lucrari/pages-del-revision"), installation = db.doc("lucrari/pages-del-installation"), simple = db.doc("lucrari/pages-del-simple")
+  for (const ref of [revision, installation, simple]) await db.recursiveDelete(ref)
+  await revision.set(ticket("#000961", { tipLucrare: "Revizie", equipmentIds: ["pages-e1"] }))
+  for (const id of ["pages-e1", "pages-e2"]) await revision.collection("revisions").doc(id).set({ equipmentId: id, sections: [] })
+  await installation.set(ticket("#000962", { tipLucrare: "Instalare", statusLucrare: "În lucru", equipmentIds: ["pages-e1"], installation: {
+    schemaVersion: 1, rootWorkId: installation.id, equipment: [{ id: "pages-e1", name: "Ușă pagini", code: "PAG-1" }],
+    equipmentStatus: { "pages-e1": "pending" }, activeSheetByEquipment: { "pages-e1": "pages-sheet" }, startedEquipmentIds: ["pages-e1"] } }))
+  await installation.collection("installationSheets").doc("pages-sheet").set({ id: "pages-sheet", workId: installation.id, equipmentId: "pages-e1", state: "draft", revision: 1,
+    participants: [{ uid: "pages-t1", name: "Tehnician Pagini", role: "principal", active: true }], photos: [], finding: "Gol pregătit" })
+  await db.doc("installationTechnicianSessions/pages-t1").set({ workId: installation.id, sheetId: "pages-sheet" })
+  await simple.set(ticket("#000963", { tipLucrare: "Predare" }))
+  asked.length = 0
+  return { revision, installation, simple, session: db.doc("installationTechnicianSessions/pages-t1") }
+}
+const exists = async (ref: FirebaseFirestore.DocumentReference) => (await ref.get()).exists
+const under = async (ref: FirebaseFirestore.DocumentReference, name: string) => (await ref.collection(name).get()).size
+const row = (page: Page, number: string) => page.locator("tr").filter({ hasText: number })
+async function list(page: Page) {
+  await page.goto("/dashboard/lucrari")
+  await expect(row(page, "#000963")).toBeVisible(slow)
+}
+const remove = (page: Page, number: string) => row(page, number).getByRole("button", { name: "Șterge tichetul" }).click()
+
 const scenarios: [string, (page: Page) => Promise<void>][] = [
+  ["Delete from the list: a revision goes with its sheets, only after a yes", async (page) => {
+    const { revision, simple } = await ticketsToDelete()
+    await list(page)
+    accepted = false
+    await remove(page, "#000961")
+    await expect.poll(() => asked).toEqual(["Sigur doriți să ștergeți acest tichet? Fișele lui de revizie se șterg odată cu el și nu mai pot fi recuperate."])
+    await page.waitForTimeout(800)
+    expect([await exists(revision), await under(revision, "revisions")]).toEqual([true, 2])
+    accepted = true
+    await remove(page, "#000961")
+    await expect(row(page, "#000961")).toHaveCount(0, slow)
+    await expect.poll(() => exists(revision)).toBe(false)
+    expect([await under(revision, "revisions"), await exists(simple)]).toEqual([0, true])
+    // The entry in «Loguri» is still written.
+    await expect.poll(async () => (await db.collection("logs").where("entityId", "==", revision.id).where("actiune", "==", "Ștergere lucrare").get()).size).toBeGreaterThan(0)
+  }],
+  ["Delete from the list: an installation goes through the server, which frees the technician and keeps the sheets", async (page) => {
+    const { installation, session } = await ticketsToDelete()
+    await list(page)
+    accepted = true
+    await remove(page, "#000962")
+    await expect(row(page, "#000962")).toHaveCount(0, slow)
+    expect(asked).toEqual(["Sigur doriți să ștergeți acest tichet? Sesiunile active vor fi eliberate. Fișele și fișierele asociate rămân păstrate."])
+    expect([await exists(installation), await exists(session), await under(installation, "installationSheets")]).toEqual([false, false, 1])
+  }],
+  ["Delete refused: the reason is shown, the ticket stays whole", async (page) => {
+    const { installation, revision } = await ticketsToDelete()
+    await list(page)
+    accepted = true
+    await page.route("**/api/lucrari/*/installation", (route) => route.fulfill({ status: 403, json: { error: "Nu aveți dreptul să efectuați această acțiune." } }))
+    await remove(page, "#000962")
+    await expect(page.getByText("Nu aveți dreptul să efectuați această acțiune.").first()).toBeVisible(slow)
+    await page.unrouteAll()
+    // One question, no second window with the error.
+    expect(asked.length).toBe(1)
+    await page.context().setOffline(true)
+    try {
+      await remove(page, "#000961")
+      await expect(page.getByText("Nu există conexiune la internet. Tichetul nu a fost șters.").first()).toBeVisible(slow)
+    } finally { await page.context().setOffline(false) }
+    await page.waitForTimeout(1500)
+    expect([await exists(installation), await exists(revision), await under(revision, "revisions")]).toEqual([true, true, 2])
+  }],
+  ["Delete several at once: revision, installation and a simple ticket", async (page) => {
+    const { revision, installation, simple } = await ticketsToDelete()
+    await list(page)
+    await page.getByRole("button", { name: "Selectare multiplă" }).click()
+    for (const number of ["#000961", "#000962", "#000963"]) await row(page, number).getByRole("checkbox").click()
+    await page.getByRole("button", { name: "Șterge selectate" }).click()
+    const dialog = page.getByRole("alertdialog")
+    await expect(dialog.getByText("La Revizie se șterg și fișele.")).toBeVisible()
+    await dialog.getByRole("button", { name: "Șterge" }).click()
+    await expect(page.getByText("3 tichete au fost șterse cu succes.").first()).toBeVisible(slow)
+    expect([await exists(revision), await exists(installation), await exists(simple), await under(revision, "revisions")]).toEqual([false, false, false, 0])
+  }],
+  ["Delete from the ticket's page: the sheets go too, then back to the list", async (page) => {
+    const { revision } = await ticketsToDelete()
+    await page.goto("/dashboard/lucrari/pages-del-revision")
+    await expect(page.getByText("#000961").first()).toBeVisible(slow)
+    accepted = true
+    await page.locator('button.bg-destructive:has(svg[class*="trash"])').first().click(slow)
+    await page.waitForURL(/\/dashboard\/lucrari(\?|$)/, slow)
+    expect(asked[0]).toContain("Fișele lui de revizie se șterg")
+    expect([await exists(revision), await under(revision, "revisions")]).toEqual([false, 0])
+  }],
   ["New ticket: a refused one uses up no number, the saved one gets the next", async (page) => {
     await counter.set({ numarRaport: 2670 })
     const [, before] = await numbers()
@@ -183,6 +275,7 @@ async function main() {
   let failed = 0
   for (const [name, run] of scenarios.filter(([name]) => name.includes(process.argv[2] || ""))) {
     const from = Date.now()
+    accepted = false
     try { await run(page); console.log(`PASS ${name} (${Date.now() - from} ms)`) }
     catch (error) {
       failed++

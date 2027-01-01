@@ -7,6 +7,7 @@ import { sendWorkOrderNotifications } from "@/components/work-order-notification
 import { TicketDialog } from "@/components/ticket-dialog"
 import { mayLeaveWindows } from "@/components/ui/unsaved-windows"
 import { ticketEditDraft } from "@/lib/work-documents/ticket-edit-draft"
+import { ticketDeleteError, ticketDeleteQuestion } from "@/lib/work-documents/delete-ticket"
 import { InstallationWorkspace } from "@/components/installation-workspace"
 import { InstallationTicketDetails } from "@/components/installation/ticket-details"
 import { InstallationManagement } from "@/components/installation/management"
@@ -956,11 +957,7 @@ export default function LucrarePage({ params }: { params: Promise<{ id: string }
       router.push(exitHref)
     } catch (error) {
       console.error("Eroare la ștergerea tichetului:", error)
-      toast({
-        title: "Eroare",
-        description: "A apărut o eroare la ștergerea tichetului.",
-        variant: "destructive",
-      })
+      toast({ title: "Tichetul nu a fost șters", description: ticketDeleteError(error), variant: "destructive" })
     }
   })
 
@@ -2414,7 +2411,7 @@ export default function LucrarePage({ params }: { params: Promise<{ id: string }
                     variant="destructive"
                     size="icon"
                     onClick={() => {
-                      if (window.confirm("Sigur doriți să ștergeți acest tichet?")) {
+                      if (window.confirm(ticketDeleteQuestion(lucrare))) {
                         handleDeleteLucrare()
                       }
                     }}

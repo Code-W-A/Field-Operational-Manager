@@ -27,6 +27,7 @@ import { createTicketListDisplays, matchesTicketSearchText, ticketListDisplay } 
 import { revisionEquipmentIds, revisionEquipmentNames } from "@/lib/work-documents/revision-equipment-names"
 import { createClientIndex } from "@/lib/client-work-links"
 import { ticketEditDraft } from "@/lib/work-documents/ticket-edit-draft"
+import { ticketDeleteError, ticketDeleteQuestion } from "@/lib/work-documents/delete-ticket"
 import { useWorkClients } from "@/hooks/use-work-clients"
 import { useFirebaseCollection } from "@/hooks/use-firebase-collection"
 import { addLucrare, deleteLucrare, updateLucrare, getLucrareById, getNextReportNumber, type Lucrare } from "@/lib/firebase/firestore"
@@ -1029,12 +1030,14 @@ export default function Lucrari() {
       const results = await Promise.allSettled(ids.map((id) => deleteLucrare(id)))
       const successIds: string[] = []
       const failedIds: string[] = []
+      const reasons = new Set<string>()
 
       results.forEach((result, idx) => {
         if (result.status === "fulfilled") {
           successIds.push(ids[idx])
         } else {
           failedIds.push(ids[idx])
+          reasons.add(ticketDeleteError(result.reason))
         }
       })
 
@@ -1051,14 +1054,14 @@ export default function Lucrari() {
       if (successIds.length > 0) {
         toast({
           title: "Ștergere parțială",
-          description: `${successIds.length} ${successIds.length === 1 ? "tichet șters" : "tichete șterse"}, ${failedIds.length} ${failedIds.length === 1 ? "a eșuat" : "au eșuat"}.`,
+          description: `${successIds.length} ${successIds.length === 1 ? "tichet șters" : "tichete șterse"}, ${failedIds.length} ${failedIds.length === 1 ? "a eșuat" : "au eșuat"}. ${[...reasons].join(" ")}`,
           variant: "default",
         })
         setSelectedWorkIds(new Set(failedIds))
       } else {
         toast({
           title: "Eroare la ștergere",
-          description: "Nu s-au putut șterge tichetele selectate.",
+          description: `Nu s-au putut șterge tichetele selectate. ${[...reasons].join(" ")}`,
           variant: "destructive",
         })
       }
@@ -1939,14 +1942,14 @@ export default function Lucrari() {
     }
   }
 
-  const handleDelete = async (id) => {
+  const handleDelete = async (lucrare) => {
     if (!canDeleteWorks) return
-    if (window.confirm("Sunteți sigur că doriți să ștergeți acest tichet?")) {
+    if (window.confirm(ticketDeleteQuestion(lucrare))) {
       try {
-        await deleteLucrare(id)
+        await deleteLucrare(lucrare.id)
       } catch (err) {
         console.error("Eroare la ștergerea tichetului:", err)
-        alert("A apărut o eroare la ștergerea tichetului.")
+        toast({ title: "Tichetul nu a fost șters", description: ticketDeleteError(err), variant: "destructive" })
       }
     }
   }
@@ -2775,7 +2778,7 @@ export default function Lucrari() {
                     className="h-8 w-8 text-red-600 border-red-200 hover:bg-red-50"
                     onClick={(e) => {
                       e.stopPropagation()
-                      handleDelete(row.original.id)
+                      handleDelete(row.original)
                     }}
                     aria-label="Șterge tichetul"
                   >
@@ -3614,7 +3617,7 @@ export default function Lucrari() {
             <AlertDialogTitle>Confirmare ștergere multiplă</AlertDialogTitle>
             <AlertDialogDescription>
               Ești sigur că vrei să ștergi {selectedCount} {selectedCount === 1 ? "tichet" : "tichete"}?
-              Această acțiune este ireversibilă.
+              Această acțiune este ireversibilă. La Revizie se șterg și fișele.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

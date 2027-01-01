@@ -11,12 +11,13 @@ async function boundary() {
       export const orderBy=()=>null; export const startAfter=()=>null; export const serverTimestamp=()=> 'now';export const increment=n=>n;
       export const getDoc=async ref=>globalThis.locationFixture.snapshot(ref);
       export const getDocFromServer=async ref=>{globalThis.locationFixture.serverReads.push(ref);if(globalThis.locationFixture.offline)throw Error('offline');return globalThis.locationFixture.snapshot(ref)};
-      export const getDocs=async()=>({docs:[]});export const getDocsFromServer=getDocs;
+      export const getDocs=async()=>({docs:[]});export const getDocsFromServer=async ref=>{if(globalThis.locationFixture.offline)throw Error('offline');return {docs:(globalThis.locationFixture.under?.(ref)||[]).map(id=>({ref:ref+'/'+id}))}};
       export const updateDoc=async(ref,data)=>globalThis.locationFixture.writes.push({ref,data});
       export const addDoc=async(ref,data)=>{if(ref==='lucrari')globalThis.locationFixture.writes.push({ref,data});return {id:'new'}};
-      export const deleteDoc=()=>{};export const getCountFromServer=()=>{};export const writeBatch=()=>{};
+      export const deleteDoc=()=>{};export const getCountFromServer=()=>{};export const writeBatch=()=>{const refs=[];return {delete:ref=>refs.push(ref),commit:async()=>{if(globalThis.locationFixture.refused)throw Error('refused');globalThis.locationFixture.deleted.push(refs)}}};
       export const runTransaction=async(db,run)=>run({get:async()=>({exists:()=>true,data:()=>({numarRaport:globalThis.locationFixture.number})}),update:(ref,data)=>{globalThis.locationFixture.number=data.numarRaport},set:()=>{}});`,
     './firebase': `export const db={};`,
+    '@/lib/installations/client': `export const installationApi=id=>'/installation/'+id;export const installationRequest=async(path,body)=>{if(globalThis.locationFixture.refused)throw Error('Nu aveți dreptul');globalThis.locationFixture.server.push([path,body])};`,
     '@/lib/crm/technician-client': `export const technicianCrmCommand=()=>{};`,
     '@/lib/utils/work-modifications-tracker': `export const trackLucrareUpdate=()=>{};export const getLucrareTitle=()=>'';`,
     '@/lib/client-contacts': `export const deriveLegacyPrimaryClientContact=()=>{};export const ensureClientContactIds=x=>x;`,
@@ -65,5 +66,31 @@ test('un tichet refuzat nu consumă un număr; cel salvat îl primește pe urmă
   // Tichetele fără număr cerut (programate din contract) rămân fără, ca înainte.
   assert.equal((await api.addLucrare({...work})).nrLucrare,undefined)
   assert.equal(state.number,2671)
+  delete (globalThis as any).locationFixture
+})
+
+test('un tichet se șterge cu fișele lui, toate odată; o instalare se șterge numai prin server', async () => {
+  const api = await boundary()
+  const works:any={revizie:{tipLucrare:'Revizie'},simplu:{tipLucrare:'Predare'},instalare:{tipLucrare:'Instalare',installation:{schemaVersion:1}}}
+  const state:any={writes:[],serverReads:[],deleted:[],server:[],offline:false,refused:false,
+    under:(ref:string)=>ref==='lucrari/revizie/revisions'?['eq1','eq2']:[],
+    snapshot:(ref:string)=>{const id=ref.split('/').pop()!;return {id,exists:()=>!!works[id],data:()=>works[id]}}}
+  ;(globalThis as any).locationFixture=state
+  await api.deleteLucrare('revizie')
+  await api.deleteLucrare('simplu')
+  assert.deepEqual(state.deleted.splice(0),[['lucrari/revizie/revisions/eq1','lucrari/revizie/revisions/eq2','lucrari/revizie'],['lucrari/simplu']])
+  assert.deepEqual(state.server,[])
+  await api.deleteLucrare('instalare')
+  assert.deepEqual(state.server.splice(0),[['/installation/instalare',{action:'delete'}]])
+  assert.deepEqual(state.deleted,[])
+  // Fișele necitite sau un refuz lasă tichetul întreg, iar cauza ajunge la cine a apăsat.
+  state.offline=true
+  await assert.rejects(api.deleteLucrare('revizie'),/offline/)
+  state.offline=false; state.refused=true
+  await assert.rejects(api.deleteLucrare('revizie'),/refused/)
+  await assert.rejects(api.deleteLucrare('instalare'),/Nu aveți dreptul/)
+  assert.deepEqual([state.deleted,state.server],[[],[]])
+  // Jurnalul se scrie după ștergere, fără să fie așteptat.
+  await new Promise(done=>setTimeout(done,20))
   delete (globalThis as any).locationFixture
 })

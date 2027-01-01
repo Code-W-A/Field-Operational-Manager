@@ -34,6 +34,8 @@ import { isContractSuspended, SUSPENDED_CONTRACT_MESSAGE } from "@/lib/contracts
 import type { OfferResponseCertifiedPdf } from "@/lib/offer/evidence-types"
 import { stableWorkLocation, writesWorkAssociation } from "@/firebase-functions/src/work-location-association"
 import { isInstallationManagementPatch } from "@/lib/installations/management"
+import { installationApi, installationRequest } from "@/lib/installations/client"
+import { isInstallationV1 } from "@/packages/fom-domain/installation"
 
 async function validateLocationBeforeWrite(work: Record<string, any>): Promise<string | undefined> {
   const locationId = work.locationId || work.clientInfo?.locationId || work.clientInfo?.locatieId
@@ -1042,17 +1044,25 @@ export const updateLucrare = async (
 }
 
 // Delete a work order
+/**
+ * Deletes a ticket for good, together with its revision sheets: Firestore keeps what lies under a
+ * deleted document, where nobody can see it any more. An installation goes through the server, which
+ * frees the technicians still working on it, keeps the signed sheets and writes its own log entry.
+ */
 export const deleteLucrare = async (id: string) => {
   const lucrareDoc = doc(db, "lucrari", id)
-  // Încearcă să citești date minime pentru context în log
-  let oldData: any = null
-  try {
-    const snap = await getDoc(lucrareDoc)
-    if (snap.exists()) oldData = { id: snap.id, ...snap.data() }
-  } catch {
-    // ignore
+  const snap = await getDoc(lucrareDoc)
+  const oldData: any = snap.exists() ? { id: snap.id, ...snap.data() } : null
+  if (isInstallationV1(oldData)) {
+    await installationRequest(installationApi(id), { action: "delete" })
+    return id
   }
-  await deleteDoc(lucrareDoc)
+  // All or nothing: a failure leaves the ticket whole.
+  const sheets = await getDocsFromServer(collection(db, "lucrari", id, "revisions"))
+  const batch = writeBatch(db)
+  sheets.docs.forEach((sheet) => batch.delete(sheet.ref))
+  batch.delete(lucrareDoc)
+  await batch.commit()
   // Log non‑blocking cu date complete
   void addUserLogEntry({
     utilizator: "Sistem",

@@ -26,6 +26,9 @@ const mocks = {
  '@/components/qr-code-scanner': `export const QRCodeScanner=()=>null;`,
  './installation/header-action': `export const InstallationHeaderAction=({children})=>children;`,
  './installation/team': `export const InstallationTeam=()=>null;`,
+ './installation/comments': `export const InstallationComments=()=>null;`,
+ './remote-signatures/request': `export const RemoteSignatureRequest=()=>null;`,
+ '@/hooks/use-ticket-version': `export const useTicketVersion=()=>undefined;`,
  '@/lib/installations/client': `export const installationApi=id=>'/api/'+id;export async function installationRequest(url,body){if(body&&window.failWrite)throw Error('Operația a eșuat');return window.installation;}`,
  './installation/forms': `import React from 'react';export const InstallationSheetForm=()=>null;export const InstallationCompletionForm=({onComplete})=><button onClick={async()=>{if(!window.failWrite)await onComplete()}}>Confirmă finalizarea</button>;`,
  '@/lib/firebase/firestore': `export const getLucrareById=async()=>({id:'w'});export const getClientById=async()=>null;export const getClienti=async()=>[];`,
@@ -41,7 +44,7 @@ import React from 'react';import{createRoot}from'react-dom/client';
 import{InstallationWorkspace}from'./components/installation-workspace';
 import Revision from './app/dashboard/lucrari/[id]/revizie/[equipmentId]/page';
 import{ticketExitHref}from'./lib/navigation/ticket-origin';
-function Ordinary(){const role='admin',lucrare={id:'w'},exitHref=ticketExitHref(new URLSearchParams(location.search).get('from')),toast=()=>{},router={push:href=>location.assign(href)},deleteLucrare=async()=>{if(window.failWrite)throw Error('write failed')};const run=${deleteHandler};return <button onClick={run}>Șterge tichetul</button>}
+function Ordinary(){const role='admin',lucrare={id:'w'},exitHref=ticketExitHref(new URLSearchParams(location.search).get('from')),toast=()=>{},router={push:href=>location.assign(href)},ticketDeleteError=String,deleteLucrare=async()=>{if(window.failWrite)throw Error('write failed')};const run=${deleteHandler};return <button onClick={run}>Șterge tichetul</button>}
 const installation=location.pathname.includes('instalare');
 createRoot(document.getElementById('root')).render(installation?<InstallationWorkspace workId="w" compact={new URLSearchParams(location.search).get('compact')==='1'} complete={new URLSearchParams(location.search).get('complete')==='1'}/>:location.pathname.includes('revizie')?<Revision/>:<Ordinary/>);
 `},bundle:true,write:false,platform:'browser',format:'iife',jsx:'automatic',define:{'process.env.NODE_ENV':'"test"'},plugins:[{name:'fixtures',setup(b){

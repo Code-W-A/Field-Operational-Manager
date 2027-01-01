@@ -65,7 +65,7 @@ for (const name of ["handleDeleteLucrare", "handleCancelWorkOrder"]) {
         role: "admin", isAdminOrDispatcher: true, isAdmin: true,
         lucrare: { id: "w" }, userData: { uid: "u", displayName: "Admin" },
         cancelReason: "Motiv", isCancelling: false, setIsCancelling: noop,
-        deleteLucrare: mutate, updateLucrare: mutate,
+        deleteLucrare: mutate, updateLucrare: mutate, ticketDeleteError: String,
         WORK_STATUS: { ARCHIVED: "Arhivată" }, serverTimestamp: () => null,
         setLucrare: noop, setIsCancelDialogOpen: noop, setCancelReason: noop,
         toast: noop, console: { error: noop }, exitHref: "/dashboard", fromSource: "dashboard", ticketExitHref,
