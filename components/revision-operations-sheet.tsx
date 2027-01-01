@@ -11,7 +11,7 @@ import { Button } from "@/components/ui/button"
 import { Textarea } from "@/components/ui/textarea"
 import { Input } from "@/components/ui/input"
 import { Alert, AlertDescription } from "@/components/ui/alert"
-import { Loader2, Save, Image as ImageIcon, Plus, Trash2, MessageSquare } from "lucide-react"
+import { Loader2, Save, Image as ImageIcon, Plus, Trash2, MessageSquare, X } from "lucide-react"
 import { deleteRevisionPhoto, getRevisionDoc, subscribeRevisionDoc, upsertRevisionDoc, uploadRevisionPhoto } from "@/lib/firebase/revisions"
 import type { RevisionPhotoMeta } from "@/lib/firebase/revisions"
 import type { RevisionChecklist, RevisionChecklistSection, RevisionChecklistItem } from "@/types/revision"
@@ -778,6 +778,8 @@ export function RevisionOperationsSheet({ workId, equipmentId, equipmentName, ch
                           const itemState = values[item.id]
                           const hasObs = obs[item.id]?.trim()
                           const isChecked = itemState === "functional"
+                          // Bifat, apoi debifat: în fișa semnată apare cu X roșu, deci la fel și aici.
+                          const isFaulty = itemState === "nefunctional"
 
                           return (
                             <tr key={item.id} className="hover:bg-slate-50">
@@ -785,6 +787,7 @@ export function RevisionOperationsSheet({ workId, equipmentId, equipmentName, ch
                                 <div className="flex items-start gap-2">
                                   <span className="text-xs break-words leading-tight max-w-full">
                                     {item.label || item.name}
+                                    {isFaulty && <span className="block text-red-600">Nefuncțional</span>}
                                   </span>
                                   {item.id.startsWith("manual-") && (
                                     <Button
@@ -800,12 +803,13 @@ export function RevisionOperationsSheet({ workId, equipmentId, equipmentName, ch
                                 </div>
                               </td>
                               <td className="p-2 text-center align-top">
-                                <div className="flex justify-center pt-0.5">
+                                <div className="relative mx-auto mt-0.5 h-5 w-5">
                                   <Checkbox
                                     checked={isChecked}
                                     onCheckedChange={(checked) => handleCheckboxChange(item.id, checked === true)}
-                                    className="h-5 w-5"
+                                    className={`h-5 w-5 ${isFaulty ? "border-red-600" : ""}`}
                                   />
+                                  {isFaulty && <X className="pointer-events-none absolute inset-0 m-auto h-4 w-4 text-red-600" />}
                                 </div>
                               </td>
                               <td className="p-2 align-top min-w-[8rem] max-w-none">

@@ -5,7 +5,7 @@ import type React from "react"
 import { useState, useEffect } from "react"
 import { useRouter } from "next/navigation"
 import { LucrareForm } from "@/components/lucrare-form"
-import { addLucrare, getNextReportNumber } from "@/lib/firebase/firestore"
+import { addLucrare } from "@/lib/firebase/firestore"
 import { collection, getDocs, query, where } from "firebase/firestore"
 import { db } from "@/lib/firebase/config"
 import { addLog } from "@/lib/firebase/firestore"
@@ -300,21 +300,12 @@ export default function NewLucrarePage() {
         newWorkOrderData.mesajReatribuire = `Re-intervenție de la tichetul ${originalWorkOrderId}`
       }
 
-      // Generăm nrLucrare din sistemul centralizat (egal ulterior cu numărul de raport)
-      let nrLucrareGenerated = ""
-      try {
-        nrLucrareGenerated = await getNextReportNumber()
-      } catch (e) {
-        nrLucrareGenerated = `#${Date.now().toString().slice(-6)}`
-      }
-
-      // Adăugăm lucrarea în Firestore cu nrLucrare
-      const lucrareId = await addLucrare({
+      // Numărul (egal ulterior cu cel al raportului) se ia la salvare, după verificări.
+      const { id: lucrareId } = await addLucrare({
         ...newWorkOrderData,
-        nrLucrare: nrLucrareGenerated,
         createdBy: userData?.uid || "",
         createdByName: userData?.displayName || userData?.email || "Utilizator necunoscut",
-      })
+      }, { numbered: true })
 
       // Adăugăm un log pentru crearea lucrării
       const logMessage = isReassignment 

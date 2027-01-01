@@ -208,7 +208,7 @@ export default function ClientPage({ params }: { params: Promise<{ id: string }>
   const handleEdit = () => openEdit()
 
   const handleEditClose = () => {
-    setIsEditDialogOpen(false)
+    if (mayLeaveWindows()) setIsEditDialogOpen(false)
   }
 
   const handleEditSuccess = async () => {
@@ -882,7 +882,7 @@ export default function ClientPage({ params }: { params: Promise<{ id: string }>
 
         <FloatingWindow
           open={isEditDialogOpen}
-          onOpenChange={setIsEditDialogOpen}
+          onOpenChange={(open) => { if (open) setIsEditDialogOpen(true); else handleEditClose() }}
           title="Editează client"
           description="Actualizează informațiile clientului"
           className="max-w-4xl max-h-[85vh] overflow-y-auto"

@@ -589,7 +589,11 @@ export default function Clienti() {
 
   // Function to check if we should show the close confirmation dialog for edit
   const handleCloseEditDialog = () => {
-    // Întotdeauna solicităm confirmare înainte de a închide dialogul de editare
+    // Întrebăm doar când ar fi ceva de pierdut.
+    if (!editFormRef.current?.hasUnsavedChanges?.()) {
+      handleEditDialogClose()
+      return
+    }
     setActiveDialog("edit")
     setShowCloseAlert(true)
   }

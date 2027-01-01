@@ -91,6 +91,10 @@ export default function RaportPage({ params }: { params: Promise<{ id: string }>
   const [paidOperations, setPaidOperations] = useState("")
   const [savingIntervention, setSavingIntervention] = useState(false)
   const reportActionLock = useRef(false)
+  // O revizie are fișe, nu constatare și descriere: nu se cer și nu lipsesc.
+  const isRevision = tichet?.tipLucrare === "Revizie"
+  const missingFinding = !isRevision && !tichet?.constatareLaLocatie
+  const missingOperations = !isRevision && !tichet?.descriereInterventie
   const paidDraft = userData?.role === "tehnician" && tichet?.tipLucrare === "Intervenție contra cost" && !tichet?.raportDataLocked && !tichet?.raportGenerat
   const canEditPaid = paidDraft && !!userData && assigned(tichet, {uid:userData.uid,displayName:userData.displayName || "",role:userData.role}) && tichet.equipmentVerified && !["Anulată", "Arhivată", "Amânată"].includes(tichet.statusLucrare)
   const paidFields = { constatareLaLocatie: paidFinding.trim(), descriereInterventie: paidOperations.trim() }
@@ -109,7 +113,7 @@ export default function RaportPage({ params }: { params: Promise<{ id: string }>
     try {
       const result = await technicianCommand("intervention.save", paramsId, paidFields, {work:tichet})
       setLucrare({...tichet, ...result.work})
-      toast({title:"Intervenție salvată",description:"Constatarea și tichetele executate au fost salvate."})
+      toast({title:"Intervenție salvată",description:"Constatarea și lucrările executate au fost salvate."})
     } catch (error) {
       toast({title:"Eroare la salvare",description:error instanceof Error ? error.message : "Nu s-a putut salva intervenția.",variant:"destructive"})
     } finally { reportActionLock.current = false; setSavingIntervention(false) }
@@ -1282,8 +1286,8 @@ export default function RaportPage({ params }: { params: Promise<{ id: string }>
     if (!tichet?.timpPlecare && !tichet?.raportSnapshot?.timpPlecare) missing.push("Timpul de plecare")
     if (!tichet?.numeTehnician) missing.push("Numele tehnicianului")
     if (!tichet?.numeBeneficiar) missing.push("Numele beneficiarului")
-    if (!tichet?.constatareLaLocatie) missing.push("Constatarea la locație")
-    if (!tichet?.descriereInterventie) missing.push("Descrierea intervenției")
+    if (missingFinding) missing.push("Constatarea la locație")
+    if (missingOperations) missing.push("Descrierea intervenției")
     
     return missing
   }
@@ -1351,7 +1355,7 @@ export default function RaportPage({ params }: { params: Promise<{ id: string }>
               </Button>
               <div className="w-full">
                 <CardTitle className="text-xl sm:text-2xl font-bold text-blue-700">
-                  Raport Finalizat #{paramsId}
+                  Raport Finalizat {ticketNumber(tichet) || `#${paramsId}`}
                 </CardTitle>
                 <CardDescription>Raport generat de tehnician - doar descărcare</CardDescription>
               </div>
@@ -1688,7 +1692,7 @@ export default function RaportPage({ params }: { params: Promise<{ id: string }>
               )}
 
               {/* FORMULAR PENTRU COMPLETAREA DATELOR LIPSĂ DIN RAPORT */}
-              {(!lucrare?.numeTehnician || !lucrare?.numeBeneficiar || !lucrare?.constatareLaLocatie || !lucrare?.descriereInterventie) && (
+              {(!lucrare?.numeTehnician || !lucrare?.numeBeneficiar || missingFinding || missingOperations) && (
                 <div className="mb-3 p-4 bg-purple-50 border border-purple-200 rounded-lg">
                   {!isEditingMissingData ? (
                     <>
@@ -1712,13 +1716,13 @@ export default function RaportPage({ params }: { params: Promise<{ id: string }>
                             Numele beneficiarului
                           </li>
                         )}
-                        {!lucrare?.constatareLaLocatie && (
+                        {missingFinding && (
                           <li className="flex items-center gap-2">
                             <span className="w-1.5 h-1.5 bg-purple-600 rounded-full"></span>
                             Constatarea la locație
                           </li>
                         )}
-                        {!lucrare?.descriereInterventie && (
+                        {missingOperations && (
                           <li className="flex items-center gap-2">
                             <span className="w-1.5 h-1.5 bg-purple-600 rounded-full"></span>
                             Descrierea intervenției
@@ -1776,7 +1780,7 @@ export default function RaportPage({ params }: { params: Promise<{ id: string }>
                           </div>
                         )}
 
-                        {!lucrare?.constatareLaLocatie && (
+                        {missingFinding && (
                           <div className="space-y-2">
                             <Label htmlFor="findingsOnSite" className="text-sm font-medium">
                               Constatarea la locație
@@ -1793,7 +1797,7 @@ export default function RaportPage({ params }: { params: Promise<{ id: string }>
                           </div>
                         )}
 
-                        {!lucrare?.descriereInterventie && (
+                        {missingOperations && (
                           <div className="space-y-2">
                             <Label htmlFor="interventionDescription" className="text-sm font-medium">
                               Descrierea intervenției
@@ -2000,7 +2004,7 @@ export default function RaportPage({ params }: { params: Promise<{ id: string }>
             </Button>
             <div className="w-full">
               <CardTitle className="text-xl sm:text-2xl font-bold text-blue-700">
-                Raport Intervenție #{paramsId}
+                Raport Intervenție {ticketNumber(tichet) || `#${paramsId}`}
               </CardTitle>
               <CardDescription>Detalii despre intervenția efectuată</CardDescription>
             </div>
@@ -2108,10 +2112,13 @@ export default function RaportPage({ params }: { params: Promise<{ id: string }>
 
                 <Separator />
 
-                <div>
-                  <h3 className="font-medium text-gray-500">Defect Reclamat</h3>
-                  <p>{lucrare?.defectReclamat || "Nu a fost specificat"}</p>
-                </div>
+                {/* La revizie nu se cer: apar doar dacă sunt completate. */}
+                {(!isRevision || lucrare?.defectReclamat) && (
+                  <div>
+                    <h3 className="font-medium text-gray-500">Defect Reclamat</h3>
+                    <p>{lucrare?.defectReclamat || "Nu a fost specificat"}</p>
+                  </div>
+                )}
 
                 {asksFailureCause(lucrare) && (
                   <>
@@ -2143,8 +2150,8 @@ export default function RaportPage({ params }: { params: Promise<{ id: string }>
                   </div>
                 ) : (
                   <div className="space-y-4">
-                    <div><h3 className="font-medium text-gray-500">Constatarea la locație</h3><p className="whitespace-pre-line">{lucrare?.constatareLaLocatie || "Nu a fost specificată"}</p></div>
-                    <div><h3 className="font-medium text-gray-500">Descriere Intervenție</h3><p className="whitespace-pre-line">{lucrare?.descriereInterventie || "Nu a fost specificată"}</p></div>
+                    {(!isRevision || lucrare?.constatareLaLocatie) && <div><h3 className="font-medium text-gray-500">Constatarea la locație</h3><p className="whitespace-pre-line">{lucrare?.constatareLaLocatie || "Nu a fost specificată"}</p></div>}
+                    {(!isRevision || lucrare?.descriereInterventie) && <div><h3 className="font-medium text-gray-500">Descriere Intervenție</h3><p className="whitespace-pre-line">{lucrare?.descriereInterventie || "Nu a fost specificată"}</p></div>}
                     {paidDraft && <p role="alert">Completează verificarea QR în pagina tichetului înainte de raport.</p>}
                   </div>
                 )}

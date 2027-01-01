@@ -45,6 +45,7 @@ import {
   otherScanner,
   sameInterventionTexts,
   ticketAuthorMessage,
+  activeWorkMessage,
   WORK_STATUS,
   type Actor,
   type Command,
@@ -52,6 +53,7 @@ import {
   type Bundle,
 } from "@/packages/fom-domain";
 import { verifyQr } from "@/lib/installations/validation";
+import { ticketNumber } from "@/lib/work-documents/document-number";
 import { installationService } from "@/lib/installations/service";
 import { resolveDocumentClientSnapshot } from "@/lib/work-documents/document-client-snapshot";
 import { resolveTicketLocation } from "@/firebase-functions/src/client-ticket-sync";
@@ -543,7 +545,11 @@ export function technicianService(db: Firestore) {
               const active = [...byName.docs, ...byUid.docs].filter(d => d.id !== snap.id && d.data().statusLucrare === "În lucru" && !d.data().installation?.schemaVersion && !d.data().raportGenerat && !d.data().timpPlecare && !d.data().anulat);
               // A ticket filled in by a colleague is that colleague's active intervention, not this technician's.
               for (const other of active)
-                check(await ticketAuthor(other.data(), a, readUser), "Ai deja o intervenție în lucru.", 409);
+                check(
+                  await ticketAuthor(other.data(), a, readUser),
+                  activeWorkMessage([ticketNumber(other.data()) && `tichetul ${ticketNumber(other.data())}`, other.data().client].filter(Boolean).join(", ")),
+                  409,
+                );
               Object.assign(patch, {
                 equipmentVerified: true,
                 equipmentVerifiedAt: w.equipmentVerifiedAt || c.occurredAt,

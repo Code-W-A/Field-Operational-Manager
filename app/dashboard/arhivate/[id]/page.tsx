@@ -50,6 +50,7 @@ import {
 import { formatDate } from "@/lib/utils/date-formatter"
 import { formatDate as formatISODate, formatTime, formatDateTime } from "@/lib/utils/time-format"
 import { getWorkStatusClass } from "@/lib/utils/status-classes"
+import { isLucrareAnulata } from "@/lib/utils/work-canceled"
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip"
 import { DocumentUpload } from "@/components/document-upload"
 import { ImageDefectViewer } from "@/components/image-defect-viewer"
@@ -283,6 +284,8 @@ export default function ArchivedWorkDetailPage({ params }: ArchivedWorkDetailPag
         })),
         offerVAT: Number((lucrare as any)?.devizVAT || 0),
         adjustmentPercent: Number((lucrare as any)?.devizAdjustmentPercent || 0),
+        equipmentName: String(lucrare.echipament || ""),
+        locationName: String(lucrare.locatie || ""),
         preparedBy: String((lucrare as any)?.devizPreparedBy || (lucrare as any)?.preluatDe || userData?.displayName || userData?.email || ""),
         preparedAt,
         beneficiar: {
@@ -382,7 +385,7 @@ export default function ArchivedWorkDetailPage({ params }: ArchivedWorkDetailPag
               </TooltipProvider>
             )}
 
-            <TooltipProvider>
+            {!isLucrareAnulata(lucrare) && <TooltipProvider>
               <Tooltip>
                 <TooltipTrigger asChild>
                   <Button
@@ -394,9 +397,9 @@ export default function ArchivedWorkDetailPage({ params }: ArchivedWorkDetailPag
                     {isUpdating ? "Se dezarhivează..." : "Dezarhivează"}
                   </Button>
                 </TooltipTrigger>
-                <TooltipContent>Dezarhivează tichetul și o returnează la statusul Finalizat</TooltipContent>
+                <TooltipContent>Dezarhivează tichetul și îl readuce la statusul Finalizat</TooltipContent>
               </Tooltip>
-            </TooltipProvider>
+            </TooltipProvider>}
           </div>
         </DashboardHeader>
 
@@ -1178,7 +1181,11 @@ export default function ArchivedWorkDetailPage({ params }: ArchivedWorkDetailPag
                 {lucrare.lucrareOriginala && (
                   <div>
                     <label className="text-sm font-medium text-gray-500">Tichet Original</label>
-                    <p className="text-sm font-mono">{lucrare.lucrareOriginalaaa}</p>
+                    <p className="text-sm">
+                      <Link className="text-blue-600 underline" href={`/dashboard/lucrari/${encodeURIComponent(lucrare.lucrareOriginala)}`}>
+                        Deschide tichetul original
+                      </Link>
+                    </p>
                   </div>
                 )}
                 {lucrare.mesajReatribuire && (

@@ -5,6 +5,7 @@ import { type User, onAuthStateChanged, signOut } from "firebase/auth"
 import { doc, getDoc } from "firebase/firestore"
 import { auth, db } from "@/lib/firebase/config"
 import type { UserData } from "@/lib/firebase/auth"
+import { loadProfile } from "@/lib/auth/load-profile"
 import { clearServerSessionCookie, syncServerSessionCookie } from "@/lib/auth/sync-server-session"
 import { reportToSentry } from "@/lib/sentry/report-error"
 import { useSentryUserSync } from "@/lib/sentry/use-sentry-user-sync"
@@ -15,6 +16,8 @@ interface AuthContextType {
   user: User | null
   userData: UserData | null
   loading: boolean
+  /** The profile could not be read yet (weak connection): it is being tried again. */
+  profileDelayed: boolean
   showWelcomeDialog: boolean
   hideWelcomeDialog: () => void
 }
@@ -23,6 +26,7 @@ const AuthContext = createContext<AuthContextType>({
   user: null,
   userData: null,
   loading: true,
+  profileDelayed: false,
   showWelcomeDialog: false,
   hideWelcomeDialog: () => {},
 })
@@ -33,6 +37,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   const [user, setUser] = useState<User | null>(null)
   const [userData, setUserData] = useState<UserData | null>(null)
   const [loading, setLoading] = useState(true)
+  const [profileDelayed, setProfileDelayed] = useState(false)
   const [showWelcomeDialog, setShowWelcomeDialog] = useState(false)
   const logoutTimerRef = useRef<NodeJS.Timeout | null>(null)
   const dailyCheckIntervalRef = useRef<NodeJS.Timeout | null>(null)
@@ -195,7 +200,11 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     }
 
     // Altfel, utilizăm Firebase Auth
+    let run = 0
     const unsubscribe = onAuthStateChanged(auth, async (user) => {
+      const mine = ++run
+      const current = () => mine === run
+      setProfileDelayed(false)
       // A token change and the corresponding users/{uid} read form one loading phase.
       // ProtectedRoute must not classify the transient null userData as a missing profile.
       setLoading(true)
@@ -212,10 +221,24 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
         try {
           console.log("Fetching user data for:", user.uid)
           const docRef = doc(db, "users", user.uid)
-          const docSnap = await getDoc(docRef)
+          // A failed read does not mean a missing profile: ProtectedRoute would end the session.
+          const data = await loadProfile(async () => {
+            const docSnap = await getDoc(docRef)
+            if (docSnap.exists()) return docSnap.data() as UserData
+            if (docSnap.metadata.fromCache) throw new Error("Profilul nu a fost confirmat de server.")
+            return null
+          }, {
+            current,
+            onFailure: (error, attempt) => {
+              console.warn("Profilul utilizatorului nu a putut fi citit; reîncercăm:", error)
+              setProfileDelayed(true)
+              if (attempt === 1) reportToSentry(error, { tags: { area: "auth", op: "firestore-user-doc" } })
+            },
+          })
+          if (data === undefined) return
+          setProfileDelayed(false)
 
-          if (docSnap.exists()) {
-            const data = docSnap.data() as UserData
+          if (data) {
             console.log("User data loaded:", data)
             setUserData(data)
             
@@ -249,6 +272,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     })
 
     return () => {
+      run = -1
       unsubscribe()
       cleanupTimers()
     }
@@ -260,6 +284,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
         user, 
         userData, 
         loading, 
+        profileDelayed,
         showWelcomeDialog, 
         hideWelcomeDialog 
       }}

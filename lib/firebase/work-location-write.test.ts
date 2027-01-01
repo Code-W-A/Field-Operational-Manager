@@ -8,13 +8,14 @@ async function boundary() {
     'firebase/firestore': `
       export const doc=(db,...parts)=>parts.join('/'); export const collection=doc;
       export const query=(ref,...args)=>ref; export const where=()=>null; export const limit=()=>null;
-      export const orderBy=()=>null; export const startAfter=()=>null; export const serverTimestamp=()=> 'now';
+      export const orderBy=()=>null; export const startAfter=()=>null; export const serverTimestamp=()=> 'now';export const increment=n=>n;
       export const getDoc=async ref=>globalThis.locationFixture.snapshot(ref);
       export const getDocFromServer=async ref=>{globalThis.locationFixture.serverReads.push(ref);if(globalThis.locationFixture.offline)throw Error('offline');return globalThis.locationFixture.snapshot(ref)};
       export const getDocs=async()=>({docs:[]});export const getDocsFromServer=getDocs;
       export const updateDoc=async(ref,data)=>globalThis.locationFixture.writes.push({ref,data});
       export const addDoc=async(ref,data)=>{if(ref==='lucrari')globalThis.locationFixture.writes.push({ref,data});return {id:'new'}};
-      export const deleteDoc=()=>{};export const getCountFromServer=()=>{};export const writeBatch=()=>{};`,
+      export const deleteDoc=()=>{};export const getCountFromServer=()=>{};export const writeBatch=()=>{};
+      export const runTransaction=async(db,run)=>run({get:async()=>({exists:()=>true,data:()=>({numarRaport:globalThis.locationFixture.number})}),update:(ref,data)=>{globalThis.locationFixture.number=data.numarRaport},set:()=>{}});`,
     './firebase': `export const db={};`,
     '@/lib/crm/technician-client': `export const technicianCrmCommand=()=>{};`,
     '@/lib/utils/work-modifications-tracker': `export const trackLucrareUpdate=()=>{};export const getLucrareTitle=()=>'';`,
@@ -47,5 +48,22 @@ test('actual Firebase creation/edit boundaries reject legacy names before writin
   await assert.rejects(api.addLucrare({...legacy,locationId:'loc-id'}),/offline/)
   assert.equal(state.writes.length,0)
   assert.ok(state.serverReads.includes('clienti/client'))
+  delete (globalThis as any).locationFixture
+})
+
+test('un tichet refuzat nu consumă un număr; cel salvat îl primește pe următorul', async () => {
+  const api = await boundary()
+  const client={id:'client',nume:'Monsanto',locatii:[{id:'loc-id',nume:'Cladire Admin',echipamente:[{id:'eq'}]}]}
+  const work={clientId:'client',client:'Monsanto',locationId:'loc-id',locatie:'Cladire Admin',tipLucrare:'Revizie',equipmentIds:['eq']}
+  const state:any={writes:[],serverReads:[],offline:false,number:2670,snapshot:(ref:string)=>({id:ref.split('/').pop(),exists:()=>true,data:()=>ref.startsWith('clienti/')?client:{}})}
+  ;(globalThis as any).locationFixture=state
+  await assert.rejects(api.addLucrare({...work,locationId:'necunoscut',locatie:'Necunoscut'},{numbered:true}), /Locația/)
+  await assert.rejects(api.addLucrare({...work,equipmentIds:[]},{numbered:true}))
+  assert.deepEqual([state.number,state.writes.length],[2670,0])
+  const saved=await api.addLucrare({...work},{numbered:true})
+  assert.deepEqual([saved.nrLucrare,state.writes.pop().data.nrLucrare,state.number],['#002670','#002670',2671])
+  // Tichetele fără număr cerut (programate din contract) rămân fără, ca înainte.
+  assert.equal((await api.addLucrare({...work})).nrLucrare,undefined)
+  assert.equal(state.number,2671)
   delete (globalThis as any).locationFixture
 })

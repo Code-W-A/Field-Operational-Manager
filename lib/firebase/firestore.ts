@@ -800,8 +800,14 @@ export const getLucrareById = async (id: string, options?: { serverOnly?: boolea
   return null
 }
 
-// Add a new work order
-export const addLucrare = async ({ installationComment, ...lucrare }: Lucrare & { installationComment?: string }) => {
+/**
+ * Add a new work order. `numbered`: it gets the next ticket number here, after every check and right
+ * before the write, so that a refused ticket uses up no number.
+ */
+export const addLucrare = async (
+  { installationComment, ...lucrare }: Lucrare & { installationComment?: string },
+  { numbered = false }: { numbered?: boolean } = {},
+) => {
   if (lucrare.tipLucrare === "Instalare") {
     const { createInstallationTicket } = await import("@/lib/installations/create-client")
     return await createInstallationTicket(lucrare, installationComment)
@@ -848,6 +854,7 @@ export const addLucrare = async ({ installationComment, ...lucrare }: Lucrare & 
   }
   const stableLocationId = await validateLocationBeforeWrite(lucrare)
   if (stableLocationId) lucrare.locationId = stableLocationId
+  if (numbered && !lucrare.nrLucrare) lucrare.nrLucrare = await getNextReportNumber()
   lucrare.createdAt = serverTimestamp() as Timestamp
   lucrare.updatedAt = serverTimestamp() as Timestamp
   const docRef = await addDoc(lucrariCollection, lucrare)

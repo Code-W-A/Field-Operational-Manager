@@ -126,7 +126,8 @@ export async function ticketPresentation(
   return {
     mobileClient: { ...identity, ...(client?.id ? { id: client.id } : {}) },
     mobileClientUnavailable: !client,
-    mobileDataIssues: display.issues,
+    // For the dispatcher, who sees them on the site; phones with an older app would still list them.
+    mobileDataIssues: [],
     mobileEquipment: equipment,
     mobileContact: {
       ...display.contact,

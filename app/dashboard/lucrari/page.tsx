@@ -1555,23 +1555,13 @@ export default function Lucrari() {
           : {}),
       }
 
-      // Generăm număr de lucrare din sistemul centralizat (egal ulterior cu numărul de raport)
-      let nrLucrareGenerated = ""
-      try {
-        nrLucrareGenerated = await getNextReportNumber()
-      } catch (e) {
-        // fallback simplu: ultimele 6 cifre din timestamp
-        const fallback = `#${Date.now().toString().slice(-6)}`
-        nrLucrareGenerated = fallback
-      }
-
-      // Adăugăm lucrarea în Firestore cu nrLucrare
+      // Numărul (egal ulterior cu cel al raportului) se ia la salvare, după verificări: un tichet
+      // refuzat nu mai consumă un număr.
       const createdWork = await addLucrare({
         ...newLucrare,
-        nrLucrare: nrLucrareGenerated,
         createdBy: userData?.uid || "",
         createdByName: userData?.displayName || userData?.email || "Utilizator necunoscut",
-      })
+      }, { numbered: true })
       const lucrareId = createdWork.id
 
       // Dacă este re-intervenție, marcăm tichetul original ca având reintervenție lansată,
@@ -1622,7 +1612,7 @@ export default function Lucrari() {
               message: "CreateWork about to call sendWorkOrderNotifications",
               data: {
                 lucrareId: String(lucrareId || ""),
-                nrLucrare: String(nrLucrareGenerated || ""),
+                nrLucrare: String(createdWork.nrLucrare || ""),
                 hasClientId: Boolean((newLucrare as any)?.clientId),
                 hasLocationId: Boolean((newLucrare as any)?.locationId),
                 hasPersoanaContactEmail: Boolean((newLucrare as any)?.persoanaContactEmail),

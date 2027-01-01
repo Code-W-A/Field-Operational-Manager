@@ -4,7 +4,7 @@ import { chromium, expect } from '@playwright/test'
 import assert from 'node:assert/strict'
 
 const mocks = {
-  'next/navigation': `const router = { replace(url) { window.calls.routes.push(url) }, back() { history.back() } }; export const useRouter = () => router; export const useParams = () => ({id:'work',equipmentId:'eq'});`,
+  'next/navigation': `const router = { replace(url) { window.calls.routes.push(url) }, back() { history.back() } }; export const useRouter = () => router; export const useParams = () => ({id:'work',equipmentId:'eq'}); export const useSearchParams = () => new URLSearchParams();`,
   '@/contexts/AuthContext': `export const useAuth = () => ({userData:{uid:'test',role:window.role,displayName:'Test'}});`,
   '@/components/dashboard-shell': `export const DashboardShell = ({children}) => children;`,
   '@/components/dashboard-header': `export const DashboardHeader = () => null;`,
@@ -73,9 +73,14 @@ try {
     for(const checkbox of await hierarchy.getByRole('checkbox').all()) await checkbox.check()
     await expect(hierarchy.getByText('Toate punctele sunt bifate.',{exact:true})).toBeVisible()
     const child = hierarchy.getByRole('row').filter({hasText:'Verificare sticlă'}).getByRole('checkbox')
+    await expect(hierarchy.getByText('Nefuncțional',{exact:true})).toHaveCount(0)
     await child.uncheck()
     await expect(hierarchy.getByText('Toate punctele sunt bifate.',{exact:true})).toHaveCount(0)
+    // The signed PDF has a red X for it: the sheet says the same, on that point only.
+    await expect(hierarchy.getByText('Nefuncțional',{exact:true})).toHaveCount(1)
+    await expect(hierarchy.getByRole('row').filter({hasText:'Verificare sticlă'})).toContainText('Nefuncțional')
     await child.check()
+    await expect(hierarchy.getByText('Nefuncțional',{exact:true})).toHaveCount(0)
     await hierarchy.getByRole('button',{name:'Salvează',exact:true}).click()
     await expect.poll(()=>hierarchy.evaluate(()=>window.calls.writes.length + window.calls.commands.length)).toBeGreaterThan(0)
     const saved = await hierarchy.evaluate(()=>window.calls.writes[0] || window.calls.commands[0])

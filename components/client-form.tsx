@@ -457,7 +457,7 @@ const ClientForm = forwardRef(({ mode = "add", client, onSuccess, onCreatedClien
 
   // Add useImperativeHandle to expose methods to parent
   useImperativeHandle(ref, () => ({
-    hasUnsavedChanges: () => formModified,
+    hasUnsavedChanges: () => isSubmitting || hasUnsavedData || (isEchipamentDialogOpen && echipamentFormModified),
   }))
 
   // Log when showCloseAlert changes

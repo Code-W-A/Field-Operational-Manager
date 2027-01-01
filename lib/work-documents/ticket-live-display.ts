@@ -25,7 +25,10 @@ export function resolveTicketLiveDisplay(work: SyncRecord, client?: SyncRecord |
     }
     if (location) {
       try { contact = resolveTicketContact(live, work).contact } catch {
-        issues.add("Contactul nu poate fi identificat sigur. Selectați contactul actual în formularul de editare.")
+        const chosen = text(work.contactId) || text(work.persoanaContact) || text(work.telefon) || text(work.persoanaContactEmail)
+        issues.add(chosen
+          ? "Contactul nu poate fi identificat sigur. Selectați contactul actual în formularul de editare."
+          : "Nu este ales un contact pentru acest tichet. Îl puteți alege la «Editează», câmpul «Contact pentru tichet».")
       }
     }
   }

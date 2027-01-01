@@ -1828,3 +1828,27 @@ test("overdue marker is committed with the first daily sheet and work interval",
   assert.equal(stored.statusLucrare, "În lucru");
   assert.equal(isOverdueWork(stored, {}, now), false);
 });
+
+test("a ticket without a number gets the next one only when it is really created", async () => {
+  const counter = db.doc("numarRaport/document-numar-raport");
+  const before = (await counter.get()).data();
+  try {
+    await counter.set({ numarRaport: 2670 });
+    const { nrLucrare: _, ...unnumbered } = workInput;
+    await assert.rejects(() => service.create(manager, { ...unnumbered, equipmentIds: ["missing"] }, randomUUID()));
+    assert.equal((await counter.get()).data()!.numarRaport, 2670);
+    const requestId = randomUUID();
+    const work: any = await service.create(manager, unnumbered, requestId);
+    assert.equal(work.nrLucrare, "#002670");
+    // The answer was lost and the form sends it again: the same ticket, the same number.
+    const again: any = await service.create(manager, unnumbered, requestId);
+    assert.deepEqual([again.id, again.nrLucrare], [work.id, "#002670"]);
+    assert.equal((await counter.get()).data()!.numarRaport, 2671);
+    // A page left open since before the change still sends its own number.
+    assert.equal(((await create()) as any).nrLucrare, "#000100");
+    assert.equal((await counter.get()).data()!.numarRaport, 2671);
+  } finally {
+    if (before) await counter.set(before);
+    else await counter.delete();
+  }
+});

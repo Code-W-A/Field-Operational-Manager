@@ -13,6 +13,7 @@ import { ProtectedRoute } from "@/components/protected-route"
 interface ScanIssueItem {
   id: string
   lucrareId: string
+  nrLucrare?: string | null
   status: string
   createdAt: string
   createdBy: string
@@ -91,7 +92,7 @@ export default function ScanIssuesAdminPage() {
               <Card key={it.id} className={it.status === "pending" ? "border-red-300" : ""}>
                 <CardHeader>
                   <CardTitle className="flex justify-between items-center">
-                    <span>Tichet #{it.lucrareIddd}</span>
+                    <span>Tichet {it.nrLucrare || it.lucrareId}</span>
                     <Badge variant={it.status === "pending" ? "destructive" : "default"}>{it.status}</Badge>
                   </CardTitle>
                 </CardHeader>

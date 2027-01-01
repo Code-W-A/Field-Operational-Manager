@@ -245,7 +245,7 @@ export function InstallationSheetForm({
         <>
           <Card>
             <CardHeader>
-              <CardTitle className="text-lg">Tichete executate</CardTitle>
+              <CardTitle className="text-lg">Lucrări executate</CardTitle>
             </CardHeader>
             <CardContent className="space-y-5">
               <ReadField title="Constatare la locație" value={sheet.finding} />
@@ -337,7 +337,7 @@ export function InstallationSheetForm({
         <>
           <fieldset disabled={busy} className="space-y-5">
             <FormSection
-              title="Tichete executate"
+              title="Lucrări executate"
               description="Constatarea și operațiunile sunt obligatorii la închiderea fișei."
             >
               <div>

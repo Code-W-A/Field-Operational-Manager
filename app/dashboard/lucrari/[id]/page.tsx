@@ -2178,7 +2178,7 @@ export default function LucrarePage({ params }: { params: Promise<{ id: string }
             </Button>
           )}
 
-          {lucrare.statusLucrare === WORK_STATUS.ARCHIVED && role === "admin" && (
+          {lucrare.statusLucrare === WORK_STATUS.ARCHIVED && !isCanceled && role === "admin" && (
             <Button
               variant="default"
               className="bg-green-600 hover:bg-green-700 text-white"
@@ -3868,7 +3868,8 @@ export default function LucrarePage({ params }: { params: Promise<{ id: string }
                                       }
                                       console.log("[OfertaSwitch] calling updateTichet with", updateData)
                                       await updateLucrare(lucrare.id!, updateData)
-                                      setLucrare(prev => prev ? { ...prev, ...updateData } : null)
+                                      // deleteField() e doar pentru server; ecranul ține valoarea goală.
+                                      setLucrare(prev => prev ? { ...prev, ...updateData, ...(checked ? {} : { statusOferta: undefined }) } : null)
                                       console.log("[OfertaSwitch] update success")
                                       toast({ title: "Actualizat", description: "Setarea 'Necesită ofertă' a fost actualizată." })
                                     } catch (error) {

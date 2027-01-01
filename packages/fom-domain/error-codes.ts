@@ -6,6 +6,9 @@ export function mobileErrorCode(
   // First: the sentence contains a colleague's name, which could match any rule below.
   if (/^Tichetul este completat de .+, care a scanat echipamentul/i.test(message))
     return "TICKET_FILLED_BY_COLLEAGUE";
+  // The same: it may contain a client's name.
+  if (/^Ai deja o intervenție în lucru/i.test(message))
+    return "ACTIVE_WORK_EXISTS";
   if (/data.*invalid|dată.*invalid|ora.*invalid|oră.*invalid/i.test(message))
     return "DATE_INVALID";
   if (
@@ -74,8 +77,6 @@ export function mobileErrorCode(
     )
   )
     return "REQUIRED_FIELDS";
-  if (/Ai deja o intervenție în lucru/i.test(message))
-    return "ACTIVE_WORK_EXISTS";
   if (
     /nu îți mai este atribuit|Tichet inaccesibil|Tichet inexistent|Lucrarea nu este disponibilă/i.test(
       message,

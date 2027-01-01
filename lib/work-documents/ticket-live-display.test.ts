@@ -120,3 +120,14 @@ test("CUI/CIF, ONRC și reprezentant folosesc fallback live numai când lipsesc 
   work.clientInfo.cui = "ROOLD"
   assert.equal(resolveTicketLiveDisplay(work, client).identity.cui, "ROOLD")
 })
+
+test("un tichet fără contact ales cere alegerea lui, nu reclamă un contact nesigur", () => {
+  const { client, work } = fixture()
+  for (const key of ["contactId", "persoanaContact", "telefon", "persoanaContactEmail", "contactSync"]) delete work[key]
+  client.locatii[0].persoaneContact.push({ id: "p2", nume: "Alt contact", telefon: "300", email: "" })
+  const { issues } = resolveTicketLiveDisplay(work, client)
+  assert.equal(issues.length, 1)
+  assert.match(issues[0], /Nu este ales un contact.*«Contact pentru tichet»/)
+  // Un contact scris pe tichet, dar care nu se mai regăsește, rămâne de verificat.
+  assert.match(resolveTicketLiveDisplay({ ...work, persoanaContact: "Dispărut" }, client).issues.join(), /nu poate fi identificat sigur/)
+})

@@ -369,6 +369,9 @@ export function installationService(db: Firestore) {
         return { id: ref.id, ...existing.data() };
       }
       const safe = copyKeys(input, [...editableKeys, "nrLucrare"]);
+      // Without a number from the form it gets the next one here, together with the ticket.
+      const counterRef = db.collection("numarRaport").doc("document-numar-raport");
+      const number = safe.nrLucrare ? 0 : Number((await tx.get(counterRef)).data()?.numarRaport || 1);
       const commentText = text(initialComment, installationCommentMaxLength);
       const resolved = await resolveEquipment(tx, safe, input.equipmentIds);
       if (safe.contract) {
@@ -385,6 +388,7 @@ export function installationService(db: Firestore) {
       }
       const data = {
         ...safe,
+        nrLucrare: safe.nrLucrare || `#${String(number).padStart(6, "0")}`,
         clientId: resolved.client.id,
         locationId: resolved.location.id,
         client: String(resolved.client.nume),
@@ -419,6 +423,7 @@ export function installationService(db: Firestore) {
         authorName: data.createdByName,
         authorUid: actor.uid,
       }) : null;
+      if (number) tx.set(counterRef, { numarRaport: number + 1 }, { merge: true });
       tx.create(ref, data);
       initial?.commit?.();
       audit(tx, ref.id, actor, "create");

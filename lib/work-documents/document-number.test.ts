@@ -71,6 +71,17 @@ test("the header, the text and the file have the same number", { skip: missing &
   const deviz = text(Buffer.from(await (await generateDevizPdf({ ...input, offerNumber: 2 })).arrayBuffer()))
   assert.match(deviz, /Deviz #002638-DEV2 /)
   assert.match(deviz, /conform tichetului #002638 v[aă] facem cunoscut/)
+  assert.match(deviz, /loca[tț]ia Sediu, echipamentul U[sș][aă]/)
+
+  // The client is identified the same in both documents, and the same reduction has one name.
+  const identified = { ...input, adjustmentPercent: 5, beneficiar: { name: "Client", cui: "RO123456", address: "Strada Fabricii 12, Cluj" } }
+  for (const pdf of [await generateOfferPdf(identified), await generateDevizPdf(identified)]) {
+    const printed = text(Buffer.from(await pdf.arrayBuffer()))
+    assert.match(printed, /RO123456/)
+    assert.match(printed, /Strada Fabricii 12, Cluj/)
+    assert.match(printed, /Discount: 5%/)
+    assert.doesNotMatch(printed, /Ajustare/)
+  }
   assert.equal(devizPdfFileName({ ...input, offerNumber: 2 }), "Deviz #002638-DEV2.pdf")
 
   const unnumbered = { ...input, numarRaport: "" }

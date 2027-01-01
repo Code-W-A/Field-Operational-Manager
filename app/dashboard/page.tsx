@@ -17,7 +17,7 @@ import { useAuth } from "@/contexts/AuthContext"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog"
 import { ScrollArea } from "@/components/ui/scroll-area"
 import { AddLucrareDialog } from "@/components/add-lucrare-dialog"
-import { addLucrare, getNextReportNumber, type PersoanaContact } from "@/lib/firebase/firestore"
+import { addLucrare, type PersoanaContact } from "@/lib/firebase/firestore"
 import { sendWorkOrderNotifications } from "@/components/work-order-notification-service"
 import { WORK_STATUS } from "@/lib/utils/constants"
 import { validateWorkEquipmentForCreation } from "@/lib/utils/work-equipment-validation"
@@ -311,23 +311,12 @@ export default function Dashboard() {
         statusLucrare: statusLucrare,
       }
 
-      // Generăm număr de lucrare din sistemul centralizat
-      let nrLucrareGenerated = ""
-      try {
-        nrLucrareGenerated = await getNextReportNumber()
-      } catch (e) {
-        // fallback simplu: ultimele 6 cifre din timestamp
-        const fallback = `#${Date.now().toString().slice(-6)}`
-        nrLucrareGenerated = fallback
-      }
-
-      // Adăugăm lucrarea în Firestore cu nrLucrare
+      // Numărul se ia la salvare, după verificări: un tichet refuzat nu mai consumă un număr.
       const createdWork = await addLucrare({
         ...newLucrare,
-        nrLucrare: nrLucrareGenerated,
         createdBy: userData?.uid || "",
         createdByName: userData?.displayName || userData?.email || "Utilizator necunoscut",
-      })
+      }, { numbered: true })
 
       try {
         const notificationResult = await sendWorkOrderNotifications(createdWork)

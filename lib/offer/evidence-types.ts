@@ -14,6 +14,11 @@ export type OfferEventType =
   | "OFFER_CONFIRMATION_SENT"
   | "OFFER_ISSUER_ACCEPTANCE_NOTIFICATION"
   | "OFFER_ERROR_REPORTED"
+  | "OFFER_REPORT_OPENED"
+  | "OFFER_LINK_REFUSED"
+  | "OFFER_CODE_NOT_SENT"
+  | "OFFER_CODE_REFUSED"
+  | "OFFER_RESPONSE_STOPPED"
 
 export type OfferEventSource = "lucrari" | "crm"
 export type OfferEventActorType = "staff" | "portal_client" | "system"
@@ -103,6 +108,11 @@ export const OFFER_EVENT_LABELS: Record<string, string> = {
   OFFER_CONFIRMATION_SENT: "Email confirmare trimis",
   OFFER_ISSUER_ACCEPTANCE_NOTIFICATION: "Notificare emitent la acceptare",
   OFFER_ERROR_REPORTED: "Eroare raportată (portal)",
+  OFFER_REPORT_OPENED: "Raport deschis din ofertă",
+  OFFER_LINK_REFUSED: "Link ofertă nevalabil",
+  OFFER_CODE_NOT_SENT: "Cod validare netrimis",
+  OFFER_CODE_REFUSED: "Cod validare respins",
+  OFFER_RESPONSE_STOPPED: "Răspuns neînregistrat",
 }
 
 export const LEGACY_MISSING_FIELDS = ["ip", "userAgent", "referer", "emailBody", "emailBodyHash", "snapshotHash"] as const

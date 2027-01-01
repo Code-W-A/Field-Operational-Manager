@@ -35,7 +35,9 @@ test("a report finalized on the phone is sent, attached and downloaded under its
     });
   });
   await new Promise<void>((resolve) => smtp.listen(0, "127.0.0.1", resolve));
-  const projectId = "demo-fom-report-email";
+  // The local sign-in service knows only the project it was started with.
+  const projectId = process.env.GCLOUD_PROJECT || "demo-fom-report-email";
+  assert.match(projectId, /^demo-/);
   Object.assign(process.env, {
     NEXT_PUBLIC_USE_FIREBASE_EMULATORS: "true",
     NEXT_PUBLIC_FIREBASE_PROJECT_ID: projectId,
@@ -103,7 +105,7 @@ test("a report finalized on the phone is sent, attached and downloaded under its
       files: ["Raport #002639.pdf", "Fise operatiuni #002639.pdf"],
     });
     await db.doc(`lucrari/${id}/revisions/e1`).set({ equipmentId: "e1", equipmentName: "Ușă", sections: [] });
-    assert.equal(await downloaded(`workId=${id}&revision=e1`), 'attachment; filename="Fisa revizie #002639.pdf"');
+    assert.equal(await downloaded(`workId=${id}&revision=e1`), 'attachment; filename="Fisa revizie #002639 Usa.pdf"');
     assert.equal(await downloaded(`workId=${id}&revision=all`), 'attachment; filename="Fise operatiuni #002639.pdf"');
     // Older tickets may hold only the report's number.
     assert.deepEqual(await finalize({ tipLucrare: "Intervenție", numarRaport: "#000412" }), {

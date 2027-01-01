@@ -514,12 +514,17 @@ export async function generateDevizPdf(input: OfferPdfInput): Promise<Blob> {
     normalizeForPdf(prestator.cui || prestator.reg || "RO34272913"),
     normalizeForPdf(prestator.address || "Rezervelor 70, Chiajna, Ilfov"),
   ]
-  const beneficiarName = normalizeForPdf(beneficiar.name || input.client || "-")
+  // The same three lines as in the offer.
+  const beneficiarLines = [
+    normalizeForPdf(beneficiar.name || input.client || "-"),
+    normalizeForPdf(beneficiar.cui || "-"),
+    ...doc.splitTextToSize(normalizeForPdf(beneficiar.address || "-"), W / 2),
+  ]
 
   prestatorLines.forEach((line, index) => doc.text(line, M, y + 6 + index * 5))
-  doc.text(beneficiarName, M + W, y + 6, { align: "right" })
+  beneficiarLines.forEach((line, index) => doc.text(line, M + W, y + 6 + index * 5, { align: "right" }))
 
-  y += 6 + Math.max(prestatorLines.length, 1) * 5 + 20
+  y += 6 + Math.max(prestatorLines.length, beneficiarLines.length) * 5 + 20
 
   doc.setFont("NotoSans", "normal").setFontSize(11)
   const intro = normalizeForPdf(
@@ -597,7 +602,7 @@ export async function generateDevizPdf(input: OfferPdfInput): Promise<Blob> {
   doc.text(subtotal.toLocaleString("ro-RO"), valueX, y, { align: "right" })
   y += 5
 
-  doc.text("Ajustare:", labelX, y, { align: "right" })
+  doc.text("Discount:", labelX, y, { align: "right" })
   doc.text(`${adjustment}%`, valueX, y, { align: "right" })
   y += 5
 

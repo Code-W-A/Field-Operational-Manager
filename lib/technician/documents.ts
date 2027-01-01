@@ -13,7 +13,7 @@ import { installationService } from "@/lib/installations/service";
 import { documentFileName } from "@/lib/work-documents/document-file-name";
 import { ticketNumber } from "@/lib/work-documents/document-number";
 import { technicianService, TechnicianError } from "./service";
-import { assigned, type Actor } from "@/packages/fom-domain";
+import { assigned, revisionEquipmentIds, type Actor } from "@/packages/fom-domain";
 import { withDocumentClientSnapshot } from "@/lib/work-documents/document-client-snapshot";
 export const bucket = () => getStorage().bucket(process.env.NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET);
 export async function servicePdf(db: Firestore, work: any) {
@@ -109,7 +109,9 @@ export async function workDocument(
   if (revision && w.tipLucrare === "Revizie")
     return {
       bytes: await revisionPdf(db, w, revision === "all" ? undefined : revision, a.role === "tehnician"),
-      filename: documentFileName(revision === "all" ? "Fise operatiuni" : "Fisa revizie", number),
+      filename: revision === "all"
+        ? documentFileName("Fise operatiuni", number)
+        : await revisionSheetFileName(db, w, number, revision),
     };
   if (!w.raportGenerat)
     throw new TechnicianError("Raportul nu este încă generat.", 409);
@@ -117,6 +119,15 @@ export async function workDocument(
     bytes: await servicePdf(db, w),
     filename: documentFileName("Raport", number),
   };
+}
+
+/** One ticket has many sheets: each is found by its place in the ticket and by its equipment, as on the site. */
+async function revisionSheetFileName(db: Firestore, work: any, number: string, equipmentId: string) {
+  const place = revisionEquipmentIds(work).indexOf(equipmentId) + 1;
+  const sheet = (await db.collection("lucrari").doc(work.id).collection("revisions").doc(equipmentId).get()).data();
+  // The name travels in an HTTP header, which takes no diacritics.
+  const equipment = String(sheet?.equipmentName || "").normalize("NFD").replace(/[^\x20-\x7e]/g, "");
+  return documentFileName("Fisa revizie", place && number ? `${number}-${place}` : number, equipment);
 }
 
 export async function revisionPdf(

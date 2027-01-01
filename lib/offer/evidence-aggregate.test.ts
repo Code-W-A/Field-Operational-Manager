@@ -89,3 +89,33 @@ test("other events, and other e-mails of the ticket, are told as before", async 
   const found = await pack({ audit: [{ id: "a", action: "send-code", status: "sent", createdAt: stamp(T("15:30:00")) }], emails: [{ ...mail("r", T("15:00:00")), type: "REPORT" }] })
   assert.deepEqual(rows(found), [["Cod validare trimis", T("15:30:00")]])
 })
+
+test("the steps at the portal are told by how they ended, not only by what was tried", async () => {
+  const step = (id: string, action: string, status: string, minute: number) =>
+    ({ id, action, status, createdAt: stamp(T(`15:${String(minute).padStart(2, "0")}:00`)) })
+  const found = await pack({ audit: [
+    step("a", "link-open", "ready", 1), step("b", "link-open", "used", 2), step("c", "link-open", "invalid", 3),
+    step("d", "send-code", "throttled", 4), step("e", "send-code", "sent", 5),
+    step("f", "verify-code", "invalid_code", 6), step("g", "verify-code", "verified", 7),
+    step("h", "respond-accept", "verification_required", 8), step("i", "respond-accept", "success", 9), step("j", "respond-reject", "success", 10),
+    step("k", "report-open", "opened", 11),
+  ] })
+  assert.deepEqual(found.timeline.map((item: any) => item.label).reverse(), [
+    "Link ofertă deschis", "Link ofertă deschis", "Link ofertă nevalabil",
+    "Cod validare netrimis", "Cod validare trimis",
+    "Cod validare respins", "Cod validare confirmat",
+    "Răspuns neînregistrat", "Ofertă acceptată", "Ofertă refuzată",
+    "Raport deschis din ofertă",
+  ])
+  // Records older than the state keep their name.
+  const old = await pack({ audit: [{ id: "a", action: "verify-code", createdAt: stamp(T("15:30:00")) }] })
+  assert.deepEqual(rows(old), [["Cod validare confirmat", T("15:30:00")]])
+})
+
+test("an acceptance that was stopped does not stand for the accepted offer", async () => {
+  const found = await pack({
+    audit: [{ id: "a", action: "respond-accept", status: "verification_required", createdAt: stamp(T("15:30:00")) }],
+    work: {},
+  })
+  assert.equal(found.timeline.some((item: any) => item.type === "OFFER_ACCEPTED"), false)
+})

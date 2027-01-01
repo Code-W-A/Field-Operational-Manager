@@ -120,7 +120,13 @@ export async function GET(req: NextRequest) {
       .orderBy("createdAt", "desc")
       .limit(200)
       .get()
-    const items = snap.docs.map((d) => ({ id: d.id, ...(d.data() as any) }))
+    // The requests keep only the ticket's id; its number is read for the list.
+    const workIds = [...new Set(snap.docs.map((d) => String(d.get("lucrareId") || "")).filter(Boolean))]
+    const works = workIds.length
+      ? await adminDb.getAll(...workIds.map((id) => adminDb.collection("lucrari").doc(id)), { fieldMask: ["nrLucrare"] })
+      : []
+    const numbers = new Map(works.map((work) => [work.id, work.get("nrLucrare") || null]))
+    const items = snap.docs.map((d) => ({ id: d.id, nrLucrare: numbers.get(String(d.get("lucrareId"))) || null, ...(d.data() as any) }))
     return NextResponse.json({ items })
   } catch (e: any) {
     console.error("/api/scan-issues GET error", e)

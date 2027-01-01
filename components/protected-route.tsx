@@ -18,7 +18,7 @@ interface ProtectedRouteProps {
 }
 
 export function ProtectedRoute({ children, allowedRoles }: ProtectedRouteProps) {
-  const { user, userData, loading } = useAuth()
+  const { user, userData, loading, profileDelayed } = useAuth()
   const router = useRouter()
   const pathname = usePathname()
 
@@ -91,7 +91,7 @@ export function ProtectedRoute({ children, allowedRoles }: ProtectedRouteProps) 
       <div className="flex min-h-screen items-center justify-center">
         <div className="text-center">
           <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-700 mx-auto"></div>
-          <p className="mt-4 text-gray-600">Se încarcă...</p>
+          <p className="mt-4 text-gray-600">{profileDelayed ? "Conexiune slabă. Reîncercăm..." : "Se încarcă..."}</p>
         </div>
       </div>
     )

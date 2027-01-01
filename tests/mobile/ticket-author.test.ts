@@ -6,6 +6,7 @@ import { jsPDF } from "jspdf";
 import { buildAutoDevizProducts } from "../../lib/deviz/auto-deviz";
 import { sumTechnicianReportHours } from "../../lib/hr/report-worked-hours";
 import { mobileService } from "../../lib/mobile/service";
+import { workDocument } from "../../lib/technician/documents";
 import { renderServiceReport } from "../../lib/pdf/service-report";
 import { mobileErrorCode } from "../../packages/fom-domain/error-codes";
 import { versionOf } from "../../packages/fom-domain";
@@ -187,7 +188,16 @@ test("21 December: a colleague's ticket in progress no longer blocks the next sc
   assert.equal(second.work.equipmentVerifiedBy, TWO);
   assert.equal(second.work.statusLucrare, "În lucru");
   // Each has one intervention of their own, so neither may start a third.
-  await assert.rejects(() => scan(ONE, "author-dec-3"), /Ai deja o intervenție în lucru/);
+  await assert.rejects(
+    () => scan(ONE, "author-dec-3"),
+    /^TechnicianError: Ai deja o intervenție în lucru: Client test\. Revino la ea înainte de a începe alta\.$|Ai deja o intervenție în lucru: Client test\. Revino/,
+  );
+  await ref("author-dec-1").update({ nrLucrare: "#002638" });
+  await assert.rejects(() => scan(ONE, "author-dec-3"), (error: any) => {
+    assert.equal(error.message, "Ai deja o intervenție în lucru: tichetul #002638, Client test. Revino la ea înainte de a începe alta.");
+    assert.equal(mobileErrorCode(error.message, 409), "ACTIVE_WORK_EXISTS");
+    return true;
+  });
   await assert.rejects(() => scan(TWO, "author-dec-3"), /Ai deja o intervenție în lucru/);
   // Opening the colleague's ticket is not starting another one.
   assert.equal((await scan(TWO, "author-dec-1")).work.mobileFilledBy, NAME_ONE);
@@ -338,4 +348,14 @@ test("a revision is still split between technicians, sheet by sheet", async () =
   }
   const sheets = await ref("author-revision").collection("revisions").get();
   assert.deepEqual(sheets.docs.map((d) => [d.id, d.data().finalObservations]), [["eq1", `Observații ${ONE}`], ["eq2", `Observații ${TWO}`]]);
+
+  // Downloaded on the phone, each sheet has its own name: place in the ticket and equipment, no code.
+  await ref("author-revision").update({ nrLucrare: "#002638" });
+  await ref("author-revision").collection("revisions").doc("eq2").update({ equipmentName: "Barieră ieșire" });
+  const actor: any = { uid: ONE, role: "tehnician", displayName: NAME_ONE };
+  const names = [];
+  for (const sheet of ["eq1", "eq2", "all"]) names.push((await workDocument(db, actor, "author-revision", undefined, sheet)).filename);
+  const first = (await ref("author-revision").collection("revisions").doc("eq1").get()).data()!.equipmentName || "";
+  assert.deepEqual(names, [`Fisa revizie #002638-1${first && ` ${first}`}.pdf`, "Fisa revizie #002638-2 Bariera iesire.pdf", "Fise operatiuni #002638.pdf"]);
+  assert(names.every((name) => /^[\x20-\x7e]+$/.test(name) && !/EQ[12]/.test(name)), names.join());
 });

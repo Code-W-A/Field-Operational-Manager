@@ -80,6 +80,19 @@ function labelFor(type: string, status: unknown): string {
 const isSentEmail = (item: OfferEvidenceTimelineItem) =>
   item.type === "OFFER_EMAIL_SENT" && !UNSENT_EMAIL_LABELS[String(item.available.status)]
 
+/** What happened at the portal, not only what was tried: a refused code must not read as a confirmed one. */
+function portalStepType(action: string, status: string): OfferEventType {
+  if (action === "send-code") return !status || status === "sent" ? "OFFER_CODE_SENT" : "OFFER_CODE_NOT_SENT"
+  if (action === "verify-code") return !status || status === "verified" ? "OFFER_CODE_VERIFIED" : "OFFER_CODE_REFUSED"
+  if (action.startsWith("respond-")) {
+    if (status && status !== "success") return "OFFER_RESPONSE_STOPPED"
+    return action.startsWith("respond-accept") ? "OFFER_ACCEPTED" : "OFFER_REJECTED"
+  }
+  // An expired or used link still opens its page; an invalid one shows nothing.
+  if (status === "invalid" || status === "error") return "OFFER_LINK_REFUSED"
+  return action === "report-open" ? "OFFER_REPORT_OPENED" : "OFFER_LINK_OPENED"
+}
+
 function legacyItem(params: {
   id: string
   type: OfferEventType | string
@@ -398,12 +411,7 @@ export async function buildLucrariEvidencePack(lucrareId: string): Promise<Offer
     auditSnap.docs.forEach((doc) => {
       const data = doc.data()
       const action = String(data.action || "")
-      let type: OfferEventType | string = "OFFER_LINK_OPENED"
-      if (action === "send-code") type = "OFFER_CODE_SENT"
-      else if (action === "verify-code") type = "OFFER_CODE_VERIFIED"
-      else if (action.startsWith("respond-accept")) type = "OFFER_ACCEPTED"
-      else if (action.startsWith("respond-reject")) type = "OFFER_REJECTED"
-      else if (action === "link-open") type = "OFFER_LINK_OPENED"
+      const type = portalStepType(action, String(data.status || ""))
 
       timeline.push(
         legacyItem({

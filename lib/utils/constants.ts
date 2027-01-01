@@ -10,7 +10,7 @@ export { WORK_STATUS, WORK_TYPES, INVOICE_STATUS, WORK_STATUS_OPTIONS, INVOICE_S
 export function getWorkTypeClass(tip: string): string {
   if (!tip) return "bg-gray-50 text-gray-700 border-gray-200"
 
-  const tipLower = tip.toLowerCase()
+  const tipLower = String(tip || "").toLowerCase()
 
   switch (tipLower) {
     case WORK_TYPES.PAID_INTERVENTION.toLowerCase():
@@ -44,7 +44,7 @@ export function getWorkTypeClass(tip: string): string {
  * @returns Clasa CSS corespunzătoare
  */
 export function getWorkStatusClass(status: string): string {
-  switch (status.toLowerCase()) {
+  switch (String(status || "").toLowerCase()) {
     case WORK_STATUS.LISTED.toLowerCase():
       return "bg-gray-100 text-gray-800 hover:bg-gray-200"
     case WORK_STATUS.ASSIGNED.toLowerCase():
@@ -99,7 +99,7 @@ export function getWorkStatusRowClass(lucrare: any): string {
   }
 
   // PRIORITATE SECUNDARĂ: Colorarea normală pe baza statusului lucrării
-  switch (lucrare.statusLucrare.toLowerCase()) {
+  switch (String(lucrare.statusLucrare || "").toLowerCase()) {
     case WORK_STATUS.LISTED.toLowerCase():
       return "bg-gray-50"
     case WORK_STATUS.ASSIGNED.toLowerCase():
@@ -127,7 +127,7 @@ export function getWorkStatusRowClass(lucrare: any): string {
  * @returns Clasa CSS corespunzătoare
  */
 export function getInvoiceStatusClass(status: string): string {
-  switch (status.toLowerCase()) {
+  switch (String(status || "").toLowerCase()) {
     case INVOICE_STATUS.INVOICED.toLowerCase():
       return "bg-green-100 text-green-800 hover:bg-green-200"
     case INVOICE_STATUS.NOT_INVOICED.toLowerCase():
@@ -167,7 +167,7 @@ export const EQUIPMENT_STATUS_OPTIONS = [
 export function getEquipmentStatusClass(status: string): string {
   if (!status) return "bg-gray-100 text-gray-800 hover:bg-gray-200"
 
-  switch (status.toLowerCase()) {
+  switch (String(status || "").toLowerCase()) {
     case EQUIPMENT_STATUS.FUNCTIONAL.toLowerCase():
       return "bg-green-100 text-green-800 hover:bg-green-200"
     case EQUIPMENT_STATUS.PARTIALLY_FUNCTIONAL.toLowerCase():

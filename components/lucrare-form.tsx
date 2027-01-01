@@ -2469,8 +2469,7 @@ export const LucrareForm = forwardRef<LucrareFormRef, LucrareFormProps>(
                 )}
               </div>
               <p className="text-xs text-muted-foreground">
-                Selectați locația clientului pentru acest tichet. Toate persoanele de contact vor fi asociate
-                automat.
+                Selectați locația clientului pentru acest tichet, apoi contactul, mai jos, la «Contact pentru tichet».
               </p>
             </div>
           )}
@@ -2721,10 +2720,15 @@ export const LucrareForm = forwardRef<LucrareFormRef, LucrareFormProps>(
                       })()}
                     </Button>
                   </div>
-                  {loadingRecentRevisionHits && (
-                    <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                      <span>Verificăm reviziile efectuate recent...</span>
+                  {/* Rândul își păstrează locul: altfel lista se mută sub mouse între două bife. */}
+                  {formData.tipLucrare === "Revizie" && (
+                    <div className="h-4 text-xs text-muted-foreground" aria-live="polite">
+                      {loadingRecentRevisionHits && (
+                        <div className="flex items-center gap-2">
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          <span>Verificăm reviziile efectuate recent...</span>
+                        </div>
+                      )}
                     </div>
                   )}
                   <div className="max-h-56 overflow-auto border rounded-md p-2 bg-muted/30">

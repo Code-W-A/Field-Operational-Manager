@@ -113,7 +113,8 @@ export default function OpportunityOffersPage() {
     }
   })
   const hasUnsavedOffer = editorBaseline !== null && editorBaseline !== editorFingerprint
-  useUnsavedWindow(offerEditorOpen && hasUnsavedOffer, offerEditorOpen && (savingDraft || issuingOffer))
+  // Also while the editor is closed: what was typed stays on the page and is lost only by leaving it.
+  useUnsavedWindow(hasUnsavedOffer, savingDraft || issuingOffer)
 
   const subtotal = useMemo(() => computeOfferSubtotal(products), [products])
   const adjustment = parseAdjustmentPercent(adjustmentPercent)
