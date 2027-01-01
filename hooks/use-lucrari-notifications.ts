@@ -1,11 +1,13 @@
 "use client"
 import { technicianCommand } from "@/lib/technician/client"
 
-import { useMemo, useCallback } from "react"
+import { useCallback, useEffect, useMemo, useState } from "react"
 import { useAuth } from "@/contexts/AuthContext"
 import { useFirebaseCollection } from "./use-firebase-collection"
 import { where, orderBy, limit } from "firebase/firestore"
+import { db } from "@/lib/firebase/config"
 import type { Lucrare } from "@/lib/firebase/firestore"
+import { watchReadMarks } from "@/lib/notifications/read-marks"
 import { toDateSafe } from "@/lib/utils/time-format"
 
 interface LucrareNotification {
@@ -41,14 +43,16 @@ export function useLucrariNotifications(lucrari: Lucrare[]) {
     ] : []
   )
 
-  // Citim statusurile de citit pentru work_modifications
-  const { data: readStatuses } = useFirebaseCollection(
-    "work_modifications_read",
-    userData?.uid ? [
-      where("userId", "==", userData.uid),
-      limit(100)
-    ] : []
-  )
+  // Statusurile de citit doar pentru modificările de mai sus; null până la primul răspuns
+  const userId = userData?.uid
+  const modificationIds = JSON.stringify((workModifications || []).map((modification) => String(modification.id)).sort())
+  const [readMarks, setReadMarks] = useState<{ userId: string; read: ReadonlySet<string> } | null>(null)
+  useEffect(() => {
+    const ids: string[] = JSON.parse(modificationIds)
+    if (!userId || !ids.length) return
+    return watchReadMarks(db, userId, ids, (read) => setReadMarks({ userId, read }))
+  }, [userId, modificationIds])
+  const readModificationIds = readMarks && readMarks.userId === userId ? readMarks.read : null
 
   // Calculează notificările pe baza modificărilor reale + sistem vechi + lucrări întârziate
   const notifications = useMemo(() => {
@@ -57,16 +61,11 @@ export function useLucrariNotifications(lucrari: Lucrare[]) {
     const notifications: LucrareNotification[] = []
     const notificationSystemStartDate = new Date('2025-07-26T16:20:00.000Z').getTime()
     
-    // Creăm un Set cu ID-urile modificărilor citite din work_modifications
-    const readModificationIds = new Set(
-      readStatuses?.map(status => status.modificationId) || []
-    )
-
     // Creăm un Set cu ID-urile lucrărilor care au work_modifications pentru a evita duplicatele
     const lucrariWithWorkModifications = new Set<string>()
 
     // 1. NOTIFICĂRI DIN WORK_MODIFICATIONS (modificări exact + cine le-a făcut)
-    if (workModifications) {
+    if (workModifications && readModificationIds) {
       workModifications.forEach(modification => {
         const modifiedAtTimestamp = modification.modifiedAt?.toMillis ? 
           modification.modifiedAt.toMillis() : 
@@ -239,7 +238,7 @@ export function useLucrariNotifications(lucrari: Lucrare[]) {
 
     // Sortează după dată (cele mai recente primul)
     return notifications.sort((a, b) => b.modifiedAt.getTime() - a.modifiedAt.getTime())
-  }, [lucrari, userData?.uid, workModifications, readStatuses])
+  }, [lucrari, userData?.uid, workModifications, readModificationIds])
 
   // Numărul de notificări necitite
   const unreadCount = useMemo(() => {

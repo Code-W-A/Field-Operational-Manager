@@ -25,6 +25,22 @@
       ]
     },
     {
+      "collectionGroup": "work_modifications",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "modifiedAt", "order": "DESCENDING" },
+        { "fieldPath": "modifiedBy", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "work_modifications",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "modificationType", "order": "ASCENDING" },
+        { "fieldPath": "modifiedAt", "order": "DESCENDING" }
+      ]
+    },
+    {
       "collectionGroup": "settingsHistory",
       "queryScope": "COLLECTION",
       "fields": [

@@ -153,6 +153,28 @@ const scenarios: [string, (page: Page) => Promise<void>][] = [
     await expect(status).toContainText("În lucru", bySelf)
     await expect(comment).toHaveValue("Început, neterminat")
   }],
+  ["Bell: what was read stays read, also past 100 marks; a new change appears by itself", async (page) => {
+    for (const name of ["work_modifications", "work_modifications_read"]) await db.recursiveDelete(db.collection(name))
+    const batch = db.batch(), at = (minutes: number) => Timestamp.fromMillis(Date.now() - minutes * 60_000)
+    const mark = (id: string) => batch.set(db.doc(`work_modifications_read/live-disp_${id}`), { userId: "live-disp", modificationId: id, readAt: at(1) })
+    const change = (id: string, minutes: number) => ({ lucrareId: ids.started, lucrareTitle: "Client Live - Sediu Live", modificationType: "details", description: `Modificare ${id}`,
+      modifiedBy: "live-t1", modifiedByName: "Tehnician Live", priority: "medium", read: false, modifiedAt: at(minutes), createdAt: at(minutes) })
+    for (let i = 100; i < 220; i++) mark(`a-older-${i}`)
+    for (let i = 10; i < 45; i++) { batch.set(db.doc(`work_modifications/live-${i}`), change(`live-${i}`, i)); mark(`live-${i}`) }
+    batch.set(db.doc("work_modifications/live-new"), change("live-new", 5))
+    await batch.commit()
+
+    const bell = page.locator("button:has(svg.lucide-bell)").first(), window = page.getByRole("dialog").filter({ hasText: "Modificări Tichete" })
+    const cards = window.locator("[class*=aspect-square]"), unread = cards.filter({ hasText: "Nou" }).filter({ hasText: "de către Tehnician Live" })
+    const open = async () => { await page.goto("/dashboard/lucrari"); await expect(bell).toBeVisible(slow); await bell.click(); await expect(cards.filter({ hasText: "Modificare live-44" })).toHaveCount(1, slow) }
+    await open()
+    await expect(unread).toHaveCount(1, bySelf); await expect(unread).toContainText("Modificare live-new de către Tehnician Live")
+    await unread.getByRole("link").click(); await page.waitForURL(`**/dashboard/lucrari/${ids.started}`, slow)
+    await open()
+    await expect(unread).toHaveCount(0, bySelf)
+    await db.doc("work_modifications/live-last").set(change("live-last", 0))
+    await expect(unread).toHaveCount(1, bySelf); await expect(unread).toContainText("Modificare live-last")
+  }],
 ]
 
 async function main() {
